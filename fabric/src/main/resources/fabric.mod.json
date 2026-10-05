@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "satiscraftory",
+  "version": "${version}",
+  "name": "SatisCraftory",
+  "description": "Play Satisfactory as a Minecraft player: Minecraft physics, blocks, inventory and combat in Satisfactory's world.",
+  "authors": ["Austin Glander"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "main": ["dev.satiscraftory.SatisCraftory"],
+    "client": ["dev.satiscraftory.client.SatisCraftoryClient"]
+  },
+  "mixins": [
+    "satiscraftory.mixins.json",
+    { "config": "satiscraftory.client.mixins.json", "environment": "client" }
+  ],
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

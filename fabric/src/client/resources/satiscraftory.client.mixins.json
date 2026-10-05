@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "package": "dev.satiscraftory.client.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "EntityCollideMixin",
+    "FramerateLimitTrackerMixin",
+    "InputConstantsMixin",
+    "MinecraftMixin",
+    "ScreenMixin",
+    "WindowMixin",
+    "WorldOpenFlowsMixin"
+  ],
+  "injectors": { "defaultRequire": 1 }
+}

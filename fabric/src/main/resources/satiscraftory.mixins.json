@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "package": "dev.satiscraftory.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "BlockCollisionsMixin"
+  ],
+  "injectors": { "defaultRequire": 1 }
+}

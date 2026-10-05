@@ -1,0 +1,300 @@
+package dev.satiscraftory.world;
+
+import static dev.satiscraftory.link.Proto.*;
+import static java.lang.foreign.ValueLayout.*;
+
+import dev.satiscraftory.SatisCraftory;
+import dev.satiscraftory.link.SatisLink;
+import java.lang.foreign.MemorySegment;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.shapes.BitSetDiscreteVoxelShape;
+import net.minecraft.world.phys.shapes.CubeVoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Satisfactory's world geometry as Minecraft sees it (ported from SkyCraft's SkyCollision):
+ *  - exact triangles per 8-block region, for the local player's smooth collider (TriCollider);
+ *  - an 8x8x8 sub-voxel shape per block position for everything else. These are not blocks; they
+ *    are merged into block collision queries (BlockCollisionsMixin) so vanilla code collides with them.
+ */
+public final class SatisCollision {
+	/** Satisfactory regions are streamed as cubes of this many blocks. Must match the C++ side. */
+	public static final int REGION_SIZE = COL_REGION_SIZE;
+
+	private static final ConcurrentHashMap<Long, VoxelShape> SHAPES = new ConcurrentHashMap<>();
+	private static final ConcurrentHashMap<Long, SatisTri[]> TRIS = new ConcurrentHashMap<>();
+	private static volatile java.util.function.Predicate<net.minecraft.world.entity.Entity> smoothCollider = e -> false;
+	private static final Set<Long> KNOWN_REGIONS = ConcurrentHashMap.newKeySet();
+	private static volatile int epoch = -1;
+	private static Thread consumer;
+
+	private SatisCollision() {
+	}
+
+	public static @Nullable VoxelShape shapeAt(BlockPos pos) {
+		return SHAPES.isEmpty() ? null : SHAPES.get(pos.asLong());
+	}
+
+	/** Entities (the local player) that collide with Satisfactory's exact triangles instead of its voxels. */
+	public static void setSmoothCollider(java.util.function.Predicate<net.minecraft.world.entity.Entity> predicate) {
+		smoothCollider = predicate;
+	}
+
+	public static boolean usesSmoothCollider(net.minecraft.world.entity.@Nullable Entity entity) {
+		return entity != null && smoothCollider.test(entity);
+	}
+
+	/** Adds every Satisfactory triangle whose bounds overlap {@code box}. */
+	public static void trianglesNear(net.minecraft.world.phys.AABB box, java.util.List<SatisTri> out) {
+		if (TRIS.isEmpty()) {
+			return;
+		}
+		int rx0 = Math.floorDiv((int) Math.floor(box.minX), REGION_SIZE), rx1 = Math.floorDiv((int) Math.floor(box.maxX), REGION_SIZE);
+		int ry0 = Math.floorDiv((int) Math.floor(box.minY), REGION_SIZE), ry1 = Math.floorDiv((int) Math.floor(box.maxY), REGION_SIZE);
+		int rz0 = Math.floorDiv((int) Math.floor(box.minZ), REGION_SIZE), rz1 = Math.floorDiv((int) Math.floor(box.maxZ), REGION_SIZE);
+		for (int rx = rx0; rx <= rx1; rx++) {
+			for (int ry = ry0; ry <= ry1; ry++) {
+				for (int rz = rz0; rz <= rz1; rz++) {
+					SatisTri[] tris = TRIS.get(regionKey(rx, ry, rz));
+					if (tris == null) {
+						continue;
+					}
+					for (SatisTri t : tris) {
+						if (t.maxX >= box.minX && t.minX <= box.maxX && t.maxY >= box.minY && t.minY <= box.maxY && t.maxZ >= box.minZ && t.minZ <= box.maxZ) {
+							out.add(t);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	/** True once Satisfactory has sent the region containing this block (even if it was empty). */
+	public static boolean isKnown(int x, int y, int z) {
+		return KNOWN_REGIONS.contains(regionKey(Math.floorDiv(x, REGION_SIZE), Math.floorDiv(y, REGION_SIZE), Math.floorDiv(z, REGION_SIZE)));
+	}
+
+	/** True if any Satisfactory geometry exists in the 3x3 column below (x, y, z), down to {@code depth} blocks. */
+	public static boolean hasSolidBelow(int x, int y, int z, int depth) {
+		for (int dy = 0; dy <= depth; dy++) {
+			for (int dx = -1; dx <= 1; dx++) {
+				for (int dz = -1; dz <= 1; dz++) {
+					if (SHAPES.containsKey(BlockPos.asLong(x + dx, y - dy, z + dz))) {
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	public static int blockCount() {
+		return SHAPES.size();
+	}
+
+	public static int regionCount() {
+		return KNOWN_REGIONS.size();
+	}
+
+	public static int triangleCount() {
+		int n = 0;
+		for (SatisTri[] t : TRIS.values()) {
+			n += t.length;
+		}
+		return n;
+	}
+
+	private static long regionKey(int rx, int ry, int rz) {
+		return BlockPos.asLong(rx, ry, rz);
+	}
+
+	public static synchronized void startConsumer() {
+		if (consumer != null) {
+			return;
+		}
+		consumer = new Thread(SatisCollision::consumeLoop, "SatisCraftory collision");
+		consumer.setDaemon(true);
+		consumer.start();
+	}
+
+	private static void consumeLoop() {
+		while (true) {
+			try {
+				if (!drainOnce()) {
+					Thread.sleep(2);
+				}
+			} catch (InterruptedException e) {
+				return;
+			} catch (Throwable t) {
+				SatisCraftory.LOG.error("SatisCraftory: collision consumer error", t);
+				try {
+					Thread.sleep(500);
+				} catch (InterruptedException e) {
+					return;
+				}
+			}
+		}
+	}
+
+	/** Processes all pending collision messages. Returns true if anything was consumed. */
+	private static boolean drainOnce() {
+		MemorySegment s = SatisLink.segment();
+		if (s == null) {
+			return false;
+		}
+		long head = SatisLink.collisionHead();
+		long tail = SatisLink.collisionTail();
+		if (tail >= head) {
+			return false;
+		}
+		long data = OFF_COLLISION_RING + CR_DATA;
+		while (tail < head) {
+			long pos = tail % CR_DATA_BYTES;
+			int type = s.get(JAVA_INT, data + pos);
+			int payloadBytes = s.get(JAVA_INT, data + pos + 4);
+			if (type == COL_PAD) {
+				tail += CR_DATA_BYTES - pos;
+				continue;
+			}
+			long payload = data + pos + 8;
+			switch (type) {
+				case COL_CLEAR -> clear(s.get(JAVA_INT, payload));
+				case COL_REGION -> readRegion(s, payload);
+				case COL_TRIS -> readTris(s, payload);
+				default -> SatisCraftory.LOG.warn("SatisCraftory: unknown collision message {}", type);
+			}
+			tail += align8(8 + payloadBytes);
+		}
+		SatisLink.setCollisionTail(tail);
+		return true;
+	}
+
+	private static long align8(long v) {
+		return (v + 7) & ~7L;
+	}
+
+	/** A freshly started client joins whatever collision epoch Satisfactory is already on. */
+	private static void adoptEpochIfFresh(int msgEpoch) {
+		if (epoch == -1) {
+			epoch = msgEpoch;
+			SatisCraftory.LOG.info("SatisCraftory: joined collision epoch {} already in progress", msgEpoch);
+		}
+	}
+
+	private static void clear(int newEpoch) {
+		SHAPES.clear();
+		TRIS.clear();
+		KNOWN_REGIONS.clear();
+		epoch = newEpoch;
+		SatisCraftory.LOG.info("SatisCraftory: collision cleared (epoch {})", newEpoch);
+	}
+
+	private static void readRegion(MemorySegment s, long p) {
+		int minX = s.get(JAVA_INT, p);
+		int minY = s.get(JAVA_INT, p + 4);
+		int minZ = s.get(JAVA_INT, p + 8);
+		int maxX = s.get(JAVA_INT, p + 12);
+		int maxY = s.get(JAVA_INT, p + 16);
+		int maxZ = s.get(JAVA_INT, p + 20);
+		int msgEpoch = s.get(JAVA_INT, p + 24);
+		int count = s.get(JAVA_INT, p + 28);
+		adoptEpochIfFresh(msgEpoch);
+		if (msgEpoch != epoch) {
+			return; // stale region from before a reset
+		}
+
+		// Build the new shapes first so readers never see a half-empty region.
+		java.util.HashMap<Long, VoxelShape> fresh = new java.util.HashMap<>(count * 2);
+		long e = p + COL_REGION_HEADER_BYTES;
+		for (int i = 0; i < count; i++, e += COL_BLOCK_BYTES) {
+			int x = s.get(JAVA_INT, e);
+			int y = s.get(JAVA_INT, e + 4);
+			int z = s.get(JAVA_INT, e + 8);
+			VoxelShape shape = buildShape(s, e + 16);
+			if (shape != null) {
+				fresh.put(BlockPos.asLong(x, y, z), shape);
+			}
+		}
+
+		for (int x = minX; x <= maxX; x++) {
+			for (int y = minY; y <= maxY; y++) {
+				for (int z = minZ; z <= maxZ; z++) {
+					long key = BlockPos.asLong(x, y, z);
+					VoxelShape shape = fresh.get(key);
+					if (shape != null) {
+						SHAPES.put(key, shape);
+					} else {
+						SHAPES.remove(key);
+					}
+				}
+			}
+		}
+
+		for (int rx = Math.floorDiv(minX, REGION_SIZE); rx <= Math.floorDiv(maxX, REGION_SIZE); rx++) {
+			for (int ry = Math.floorDiv(minY, REGION_SIZE); ry <= Math.floorDiv(maxY, REGION_SIZE); ry++) {
+				for (int rz = Math.floorDiv(minZ, REGION_SIZE); rz <= Math.floorDiv(maxZ, REGION_SIZE); rz++) {
+					KNOWN_REGIONS.add(regionKey(rx, ry, rz));
+				}
+			}
+		}
+	}
+
+	private static void readTris(MemorySegment s, long p) {
+		int minX = s.get(JAVA_INT, p);
+		int minY = s.get(JAVA_INT, p + 4);
+		int minZ = s.get(JAVA_INT, p + 8);
+		int msgEpoch = s.get(JAVA_INT, p + 24);
+		int count = s.get(JAVA_INT, p + 28);
+		adoptEpochIfFresh(msgEpoch);
+		if (msgEpoch != epoch) {
+			return;
+		}
+		SatisTri[] tris = new SatisTri[count];
+		float[] v = new float[9];
+		int kept = 0;
+		long e = p + COL_REGION_HEADER_BYTES;
+		for (int i = 0; i < count; i++, e += COL_TRI_BYTES) {
+			for (int k = 0; k < 9; k++) {
+				v[k] = s.get(JAVA_FLOAT, e + k * 4L);
+			}
+			int flags = s.get(JAVA_INT, e + 36);
+			SatisTri t = new SatisTri(v, 0, flags);
+			if (!t.degenerate()) {
+				tris[kept++] = t;
+			}
+		}
+		long region = regionKey(Math.floorDiv(minX, REGION_SIZE), Math.floorDiv(minY, REGION_SIZE), Math.floorDiv(minZ, REGION_SIZE));
+		TRIS.put(region, java.util.Arrays.copyOf(tris, kept));
+	}
+
+	private static @Nullable VoxelShape buildShape(MemorySegment s, long bitsOff) {
+		boolean any = false;
+		boolean full = true;
+		long[] layers = new long[8];
+		for (int y = 0; y < 8; y++) {
+			layers[y] = s.get(JAVA_LONG, bitsOff + y * 8L);
+			any |= layers[y] != 0;
+			full &= layers[y] == -1L;
+		}
+		if (!any) {
+			return null;
+		}
+		if (full) {
+			return Shapes.block();
+		}
+		BitSetDiscreteVoxelShape discrete = new BitSetDiscreteVoxelShape(8, 8, 8);
+		for (int y = 0; y < 8; y++) {
+			long layer = layers[y];
+			while (layer != 0) {
+				int bit = Long.numberOfTrailingZeros(layer);
+				layer &= layer - 1;
+				discrete.fill(bit & 7, y, bit >>> 3);
+			}
+		}
+		return new CubeVoxelShape(discrete);
+	}
+}

@@ -1,0 +1,23 @@
+# Reference clones (not part of SatisCraftory)
+/SkyCraft/
+/universal-modder/
+
+# Build output
+build/
+.gradle/
+dist/
+out/
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+*.pdb
+
+# IDE
+.idea/
+.vs/
+*.iml
+
+# Minecraft dev client data (logs, options, worlds)
+/fabric/run/
+/fabric/bin/
