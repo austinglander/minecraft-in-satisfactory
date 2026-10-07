@@ -19,7 +19,8 @@ public class SatisCraftory : ModuleRules
 			"SlateCore", "Slate", "UMG",
 			"NetCore",
 			"GameplayTags",
-			"Json", "JsonUtilities"
+			"Json", "JsonUtilities",
+			"ProceduralMeshComponent"
 		});
 
 		// Header stubs

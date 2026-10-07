@@ -31,7 +31,10 @@ namespace satiscraftory
 		// Minecraft's player for this frame (call once per frame while Minecraft drives the pioneer).
 		FPose Interpolate(const proto::McState& Mc);
 		// Points Satisfactory's view at the pose (Minecraft look angles in degrees, vertical FOV).
-		void Apply(APlayerController* Controller, AFGCharacterPlayer* Pioneer, const FPose& Pose, float McYaw, float McPitch, float VerticalFovDeg);
+		// CameraMode/CameraDistance: Minecraft's F5 camera (0 first person, 1 behind, 2 in front) and
+		// how far from the eye Minecraft's own zoom collision let it go.
+		void Apply(APlayerController* Controller, AFGCharacterPlayer* Pioneer, const FPose& Pose, float McYaw, float McPitch, float VerticalFovDeg,
+			uint32 CameraMode, float CameraDistance);
 		// Gives the view and the pioneer's own body back.
 		void Release(APlayerController* Controller, AFGCharacterPlayer* Pioneer);
 		// Minecraft restarted or the pioneer was teleported: forget the tick history.
@@ -54,6 +57,9 @@ namespace satiscraftory
 		int StampOutliers = 0;
 
 		TWeakObjectPtr<ACameraActor> Camera;
+		float Zoom = 0.0f;
+		uint32 ZoomMode = 0;
+		double LastApply = 0.0;
 		bool bApplied = false;
 		int ViewTargetResets = 0;
 	};

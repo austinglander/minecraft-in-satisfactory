@@ -163,7 +163,8 @@ namespace satiscraftory
 		return Pose;
 	}
 
-	void FCameraDriver::Apply(APlayerController* Controller, AFGCharacterPlayer* Pioneer, const FPose& Pose, float McYaw, float McPitch, float VerticalFovDeg)
+	void FCameraDriver::Apply(APlayerController* Controller, AFGCharacterPlayer* Pioneer, const FPose& Pose, float McYaw, float McPitch, float VerticalFovDeg,
+		uint32 CameraMode, float CameraDistance)
 	{
 		if (!Controller || !Pioneer) {
 			return;
@@ -192,8 +193,31 @@ namespace satiscraftory
 		// The player's right in MC space: yaw 0 faces +Z (south), whose right is -X.
 		const double YawRad = FMath::DegreesToRadians(double(McYaw));
 		const double RightX = -FMath::Cos(YawRad), RightZ = -FMath::Sin(YawRad);
-		const FVector Eye = McToUeVec(Pose.FeetX + RightX * SideBlocks, Pose.FeetY + Pose.EyeHeight + LiftBlocks, Pose.FeetZ + RightZ * SideBlocks);
-		const FRotator Rotation(proto::McPitchToUe(McPitch + BobPitchDeg), proto::McYawToUe(McYaw), 0.0);
+		FVector Eye = McToUeVec(Pose.FeetX + RightX * SideBlocks, Pose.FeetY + Pose.EyeHeight + LiftBlocks, Pose.FeetZ + RightZ * SideBlocks);
+
+		// Minecraft's F5 camera (as SkyCraft): behind the player, or in front looking back at them, at
+		// the distance Minecraft's own zoom collision allowed. Pull in at once (never through a wall),
+		// ease back out so a ray grazing the ground can't shake it.
+		const double Now = FPlatformTime::Seconds();
+		const float Dt = LastApply > 0.0 ? float(FMath::Min(Now - LastApply, 0.1)) : 0.0f;
+		LastApply = Now;
+		const bool bMirrored = CameraMode == 2;
+		const bool bDetached = CameraMode != 0 && CameraDistance > 0.0f;
+		const float CamYaw = bMirrored ? McYaw + 180.0f : McYaw;
+		const float LookPitch = bMirrored ? -McPitch : McPitch;
+		if (!bDetached || ZoomMode != CameraMode || CameraDistance < Zoom) {
+			Zoom = bDetached ? CameraDistance : 0.0f;
+		} else {
+			Zoom += (CameraDistance - Zoom) * (1.0f - FMath::Exp(-Dt / 0.2f));
+		}
+		ZoomMode = CameraMode;
+		if (bDetached) {
+			// Along the look direction without the walk bob (Minecraft tilts the view for the bob
+			// around the camera itself).
+			const FVector Forward = FRotator(proto::McPitchToUe(LookPitch), proto::McYawToUe(CamYaw), 0.0).Vector();
+			Eye -= Forward * (Zoom * proto::kUnitsPerBlock);
+		}
+		const FRotator Rotation(proto::McPitchToUe(LookPitch + BobPitchDeg), proto::McYawToUe(CamYaw), 0.0);
 		Camera->SetActorLocationAndRotation(Eye, Rotation);
 
 		// Minecraft's FOV is vertical; Unreal's (by default) horizontal.

@@ -3,7 +3,24 @@
   "package": "dev.satiscraftory.mixin",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
-    "BlockCollisionsMixin"
+    "AbstractArrowMixin",
+    "BlockCollisionsMixin",
+    "BlockStateBaseMixin",
+    "EntityPickMixin",
+    "FallingBlockMixin",
+    "FlowingFluidMixin",
+    "GoalSolidMixin",
+    "ItemMixin",
+    "PathTypeMixin",
+    "PlayerCollideMixin",
+    "PlayerEdgeMixin",
+    "ProjectileMixin",
+    "ProjectileUtilMixin",
+    "SignSupportMixin",
+    "WallSignSupportMixin",
+    "WanderMixin"
   ],
-  "injectors": { "defaultRequire": 1 }
+  "injectors": {
+    "defaultRequire": 1
+  }
 }

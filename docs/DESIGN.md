@@ -262,7 +262,17 @@ Each phase ends in something you can play.
 | D9 | MC world per save | One MC world per Satisfactory session |
 | D11 | Jump height (2026-10-05) | MC `jump_strength` attribute 0.60 (~2.4 blocks; vanilla 0.42 = 1.25) so Steve clears 2 m foundations; step height stays vanilla 0.6. Config: `config/satiscraftory.properties` |
 | D12 | Sprint speed (2026-10-05) | While sprinting, an extra +50% movement-speed modifier on top of MC's +30% (sprint ~1.95x walk), closer to Satisfactory's sprint. Config `sprintBoost` |
+| D13 | Slide (2026-10-05, proposed; awaiting owner OK) | Crouch while running on the ground slides like Satisfactory: starts at max(current speed, 11 m/s), keeps 50% per second on flat, speeds up downhill / slows uphill, light steering; jump carries the speed, landing with crouch held keeps sliding (chain). Crouch while walking stays a normal sneak. Config `slideSpeed`, `slideDecay`, `slideSlope` |
 | D10 | Repo layout | `docs/ protocol/ sml/ fabric/ tools/` at the repo root; the SkyCraft/universal-modder clones git-ignored (reference only) |
+
+## 14b. Optimization backlog (noted 2026-10-05, deferred by owner)
+
+| Issue | Seen | Likely cause | Options |
+|---|---|---|---|
+| Minecraft UIs lag a little | Phase 2a test | The overlay is a full-viewport CPU copy every frame (2560×1440 = ~15 MB: GPU readback on MC, memcpy into shared memory, memcpy + texture upload in Satisfactory) | Skip unchanged frames (hash or dirty flag), copy only the bounding box of non-transparent pixels, lower overlay resolution for the HUD, GPU sharing (D3D shared textures / GL interop) |
+| Steve's motion steps | Phase 2b test | Steve arrives at MC's frame rate (~45–50 fps, held back by the overlay copy) and is shown as-is. Blending poses on a delay was smoother but the owner found the delay worse (reverted) | Raise MC's frame rate (fix the overlay cost first), or a much shorter blend window |
+| Sign text isn't drawn | Phase 3b test | Text goes through Minecraft's font renderer (`submitText`), which the capture skips; glyphs live in GPU font textures, not readable like other textures | Capture font quads with a buffer source that maps font render types to the capture, and read glyph atlases back from the GPU (or rasterize the glyphs from the font's bitmap providers) |
+| Animated atlas sprites | Phase 2b | ~400 small atlas-region messages per second | Only send sprites that are on screen, or throttle to a few Hz |
 
 ## 15. Risks
 

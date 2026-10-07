@@ -8,7 +8,7 @@ public final class Proto {
 	}
 
 	public static final int MAGIC = 0x43544153; // "SATC"
-	public static final int VERSION = 2;
+	public static final int VERSION = 7;
 	public static final String MAPPING_NAME = System.getProperty("satiscraftory.link", "Local\\SatisCraftory_v1");
 	public static final double UNITS_PER_BLOCK = 100.0;
 
@@ -102,6 +102,16 @@ public final class Proto {
 	public static final int MC_SWIMMING = 1 << 6;
 	public static final int MC_FLYING = 1 << 7;
 
+	// Overlay
+	public static final long OC_STATE = 0x00;
+	public static final long OC_FRAMES_PUBLISHED = 0x08;
+	public static final int OVERLAY_DIRTY = 1 << 2;
+	public static final long SLOT_HDR_SIZE = 0x40;
+	public static final long SH_WIDTH = 0x00;
+	public static final long SH_HEIGHT = 0x04;
+	public static final long SH_FLAGS = 0x08;
+	public static final long SH_FRAME_ID = 0x10;
+
 	// Input ring (relative to OFF_INPUT_RING)
 	public static final int INPUT_RING_ENTRIES = 4096;
 	public static final long IR_HEAD = 0x00;
@@ -125,6 +135,34 @@ public final class Proto {
 	public static final long EVENT_BYTES = 32;
 	public static final int EV_HELLO = 0;
 	public static final int EV_PLAYER_DIED = 2;
+
+	// World entities (relative to OFF_WORLD_ENTITIES)
+	public static final int MAX_WORLD_ENTITIES = 160;
+	public static final long WE_SEQ = 0x00;
+	public static final long WE_COUNT = 0x04;
+	public static final long WE_HAS_SELECTION = 0x08;
+	public static final long WE_SEL_MIN = 0x0C;
+	public static final long WE_RECORDS = 0x40;
+	public static final long WORLD_ENTITY_BYTES = 96;
+	public static final int WE_CRACK = 5;
+
+	// Render ring (relative to OFF_RENDER_RING)
+	public static final long RR_HEAD = 0x00;
+	public static final long RR_TAIL = 0x40;
+	public static final long RR_DATA = 0x80;
+	public static final long RR_DATA_BYTES = RENDER_RING_BYTES - RR_DATA;
+	public static final int REN_PAD = 0;
+	public static final int REN_ATLAS = 1;
+	public static final int REN_SECTION = 2;
+	public static final int REN_CLEAR_ALL = 3;
+	public static final int REN_TEXTURE = 4;
+	public static final int REN_AVATAR = 5;
+	public static final int REN_SCENE = 6;
+	public static final int REN_ATLAS_REGION = 7;
+	public static final int REN_LIGHTS = 8;
+	public static final int REN_SOLIDS = 10;
+	public static final int LIGHT_STEADY = 0, LIGHT_FLAME = 1, LIGHT_LAVA = 2;
+	public static final int REN_VERTEX_BYTES = 32;
 
 	// Collision ring (relative to OFF_COLLISION_RING)
 	public static final long CR_HEAD = 0x00;

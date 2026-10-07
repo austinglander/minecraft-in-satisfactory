@@ -115,6 +115,7 @@ public final class SatisLink {
 			if (pid != hostPid) {
 				// Satisfactory restarted and reset the shared state; start our side over too.
 				hostPid = pid;
+				overlayBack = 1;
 				generation++;
 				SatisCraftory.LOG.info("SatisCraftory: Satisfactory instance changed (pid {})", pid);
 			}
@@ -393,6 +394,142 @@ public final class SatisLink {
 		s.set(JAVA_INT, e + 24, flags);
 		s.set(JAVA_INT, e + 28, 0);
 		LONG.setRelease(s, base + ER_HEAD, head + 1);
+	}
+
+	// ---- world entities (write, as SkyCraft) -----------------------------------------------
+
+	/**
+	 * One Minecraft thing for Satisfactory to draw (see WorldEntity in the protocol header). {@code uv}
+	 * holds up to three atlas rects {u0, v0, u1, v1}.
+	 */
+	public record WorldEntity(int kind, int id, float x, float y, float z, float yaw, float pitch, float scale, float[] ext, float[] uv, int tint) {
+	}
+
+	/** Seqlock write of the world-entity table and block selection. Render thread only. */
+	public static void writeWorldEntities(java.util.List<WorldEntity> entities, float[] selection) {
+		MemorySegment s = shm;
+		if (s == null) {
+			return;
+		}
+		long b = OFF_WORLD_ENTITIES;
+		int seq = s.get(JAVA_INT, b + WE_SEQ);
+		INT.setRelease(s, b + WE_SEQ, seq + 1);
+		VarHandle.storeStoreFence();
+		int count = Math.min(entities.size(), MAX_WORLD_ENTITIES);
+		s.set(JAVA_INT, b + WE_COUNT, count);
+		s.set(JAVA_INT, b + WE_HAS_SELECTION, selection != null ? 1 : 0);
+		if (selection != null) {
+			for (int i = 0; i < 6; i++) {
+				s.set(JAVA_FLOAT, b + WE_SEL_MIN + i * 4L, selection[i]);
+			}
+		}
+		for (int i = 0; i < count; i++) {
+			WorldEntity w = entities.get(i);
+			long r = b + WE_RECORDS + i * WORLD_ENTITY_BYTES;
+			s.set(JAVA_INT, r, w.kind());
+			s.set(JAVA_INT, r + 4, w.id());
+			s.set(JAVA_FLOAT, r + 8, w.x());
+			s.set(JAVA_FLOAT, r + 12, w.y());
+			s.set(JAVA_FLOAT, r + 16, w.z());
+			s.set(JAVA_FLOAT, r + 20, w.yaw());
+			s.set(JAVA_FLOAT, r + 24, w.pitch());
+			s.set(JAVA_FLOAT, r + 28, w.scale());
+			for (int k = 0; k < 3; k++) {
+				s.set(JAVA_FLOAT, r + 32 + k * 4L, w.ext() != null ? w.ext()[k] : 0.0F);
+			}
+			for (int k = 0; k < 12; k++) {
+				s.set(JAVA_FLOAT, r + 44 + k * 4L, w.uv() != null && k < w.uv().length ? w.uv()[k] : 0.0F);
+			}
+			s.set(JAVA_INT, r + 92, w.tint());
+		}
+		INT.setRelease(s, b + WE_SEQ, seq + 2);
+	}
+
+	// ---- render ring (produce, as SkyCraft) ------------------------------------------------
+
+	/**
+	 * Writes one render message ({@code header} bytes then {@code body} bytes) into the render ring,
+	 * waiting briefly for space. Single producer. Returns false if it never fit.
+	 */
+	public static boolean writeRender(int type, java.nio.ByteBuffer header, java.nio.ByteBuffer body) {
+		return writeRender(type, header, body, 500);
+	}
+
+	/** Like writeRender, but gives up at once if the ring is full (per-frame data that the next frame replaces). */
+	public static boolean tryWriteRender(int type, java.nio.ByteBuffer header, java.nio.ByteBuffer body) {
+		return writeRender(type, header, body, 1);
+	}
+
+	private static synchronized boolean writeRender(int type, java.nio.ByteBuffer header, java.nio.ByteBuffer body, int attempts) {
+		MemorySegment s = shm;
+		if (s == null) {
+			return false;
+		}
+		int payload = header.remaining() + (body != null ? body.remaining() : 0);
+		long msgBytes = (8 + payload + 7) & ~7L;
+		if (msgBytes > RR_DATA_BYTES / 2) {
+			SatisCraftory.LOG.warn("SatisCraftory: render message too large ({} bytes)", msgBytes);
+			return false;
+		}
+		long base = OFF_RENDER_RING;
+		for (int attempt = 0; attempt < attempts; attempt++) {
+			long head = s.get(JAVA_LONG, base + RR_HEAD);
+			long tail = (long) LONG.getAcquire(s, base + RR_TAIL);
+			long pos = head % RR_DATA_BYTES;
+			long pad = pos + msgBytes > RR_DATA_BYTES ? RR_DATA_BYTES - pos : 0;
+			if (RR_DATA_BYTES - (head - tail) < msgBytes + pad) {
+				if (attempt + 1 >= attempts) {
+					break;
+				}
+				try {
+					Thread.sleep(2);
+				} catch (InterruptedException e) {
+					return false;
+				}
+				continue;
+			}
+			if (pad > 0) {
+				s.set(JAVA_INT, base + RR_DATA + pos, REN_PAD);
+				s.set(JAVA_INT, base + RR_DATA + pos + 4, 0);
+				head += pad;
+				pos = 0;
+			}
+			long at = base + RR_DATA + pos;
+			s.set(JAVA_INT, at, type);
+			s.set(JAVA_INT, at + 4, payload);
+			MemorySegment.copy(MemorySegment.ofBuffer(header), 0, s, at + 8, header.remaining());
+			if (body != null && body.remaining() > 0) {
+				MemorySegment.copy(MemorySegment.ofBuffer(body), 0, s, at + 8 + header.remaining(), body.remaining());
+			}
+			LONG.setRelease(s, base + RR_HEAD, head + msgBytes);
+			return true;
+		}
+		return false;
+	}
+
+	// ---- overlay (publish) -----------------------------------------------------------------
+
+	private static int overlayBack = 1; // writer's private slot; Satisfactory's front starts at 2, middle at 0
+
+	/** Returns the byte offset where the next overlay frame should be written. */
+	public static long overlayBackSlotOffset() {
+		return OFF_OVERLAY_PIXELS + overlayBack * OVERLAY_SLOT_BYTES;
+	}
+
+	/** Publishes the frame just written into the back slot. */
+	public static void publishOverlay(int width, int height, boolean bottomUp, long frameId) {
+		MemorySegment s = shm;
+		if (s == null) {
+			return;
+		}
+		long hdr = OFF_OVERLAY_SLOT_HDR + overlayBack * SLOT_HDR_SIZE;
+		s.set(JAVA_INT, hdr + SH_WIDTH, width);
+		s.set(JAVA_INT, hdr + SH_HEIGHT, height);
+		s.set(JAVA_INT, hdr + SH_FLAGS, bottomUp ? 1 : 0);
+		s.set(JAVA_LONG, hdr + SH_FRAME_ID, frameId);
+		int old = (int) INT.getAndSet(s, OFF_OVERLAY_CTL + OC_STATE, overlayBack | OVERLAY_DIRTY);
+		overlayBack = old & 3;
+		LONG.getAndAdd(s, OFF_OVERLAY_CTL + OC_FRAMES_PUBLISHED, 1L);
 	}
 
 	// ---- collision ring (consume) ----------------------------------------------------------

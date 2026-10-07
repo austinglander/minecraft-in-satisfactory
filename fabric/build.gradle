@@ -8,7 +8,7 @@ loom {
 	runs {
 		client {
 			programArgs "--username", (System.getenv("SATISCRAFTORY_USERNAME") ?: "Pioneer")
-			vmArgs "--enable-native-access=ALL-UNNAMED", "-Dsatiscraftory.quitWithHost=false"
+			vmArgs "--enable-native-access=ALL-UNNAMED"
 		}
 	}
 

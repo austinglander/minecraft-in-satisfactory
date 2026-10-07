@@ -18,7 +18,7 @@
 namespace satiscraftory::proto
 {
 	inline constexpr std::uint32_t kMagic = 0x43544153;  // "SATC"
-	inline constexpr std::uint32_t kVersion = 2;
+	inline constexpr std::uint32_t kVersion = 7;
 	inline constexpr wchar_t       kMappingName[] = L"Local\\SatisCraftory_v1";
 
 	// 1 Minecraft block == 1 m == 100 Unreal units (DESIGN.md D1).
@@ -130,6 +130,32 @@ namespace satiscraftory::proto
 	static_assert(sizeof(McState) == 0xC8);
 	static_assert(sizeof(McState) <= 0x100);
 
+	// ---- overlay triple buffer @0x300 (as SkyCraft) -------------------------------------------
+	// Minecraft's hand + HUD + screens on a transparent background, premultiplied alpha, RGBA8.
+	// state: bits 0-1 = index of the "middle" slot, bit 2 = middle holds an unread frame.
+	// Writer (MC) renders into its private back slot, then xchg(state, back | kDirty) and keeps the
+	// returned index as its new back slot. Reader (Satisfactory) does xchg(state, front) only when the
+	// dirty bit is set and keeps the returned index as its new front slot.
+	inline constexpr std::uint32_t kOverlayDirty = 1u << 2;
+
+	struct OverlayCtl
+	{
+		std::uint32_t state;
+		std::uint32_t pad;
+		std::uint64_t framesPublished;
+	};
+
+	struct OverlaySlotHdr
+	{
+		std::uint32_t width;
+		std::uint32_t height;
+		std::uint32_t flags;  // bit0: rows are bottom-up
+		std::uint32_t pad;
+		std::uint64_t frameId;
+		std::uint8_t  reserved[0x40 - 0x18];
+	};
+	static_assert(sizeof(OverlaySlotHdr) == 0x40);
+
 	// ---- input ring @0x1000 (Satisfactory produces, MC consumes) -------------------------------
 	inline constexpr std::uint32_t kInputRingEntries = 4096;  // power of two
 	inline constexpr std::uint64_t kInputRingHeadOff = 0x00;  // u64, written by Satisfactory
@@ -239,6 +265,162 @@ namespace satiscraftory::proto
 		std::uint64_t bits[8];
 	};
 	static_assert(sizeof(ColBlock) == 80);
+
+	// ---- render ring (MC -> Satisfactory, as SkyCraft) ------------------------------------------
+	// Byte ring like the collision ring. Minecraft ships what its own renderers build (posed models,
+	// item quads) plus the textures they use; Satisfactory draws them as its own meshes, lit by its
+	// scene. Every message starts 8-byte aligned with {u32 type, u32 payloadBytes}; kRenPad = skip to
+	// the start of the ring.
+	inline constexpr std::uint64_t kRenRingHeadOff = 0x00;
+	inline constexpr std::uint64_t kRenRingTailOff = 0x40;
+	inline constexpr std::uint64_t kRenRingDataOff = 0x80;
+	inline constexpr std::uint64_t kRenRingDataBytes = kRenderRingBytes - kRenRingDataOff;
+
+	enum RenType : std::uint32_t
+	{
+		kRenPad = 0,
+		kRenAtlas = 1,        // RenAtlas + RGBA8 pixels (w * h * 4), top row first: texture 0
+		kRenSection = 2,      // RenSection + RenVertex[vertexCount] (triangle list, atlas UVs, positions
+		                      // relative to the section origin); 0 vertices = remove
+		kRenClearAll = 3,     // drop everything (new link, resource reload)
+		kRenTexture = 4,      // RenTexture + RGBA8 pixels: an entity texture (player skin, armour, ...)
+		kRenAvatar = 5,       // RenAvatar + RenBatch[batchCount] + RenVertex[vertexCount]: the player's
+		                      // model this frame, relative to the feet; 0 batches = not shown (first person)
+		kRenScene = 6,        // RenScene + RenBatch[batchCount] + RenVertex[vertexCount]: every other entity,
+		                      // block entity and particle this frame, relative to RenScene's origin
+		kRenAtlasRegion = 7,  // RenAtlasRegion + RGBA8 pixels: an animated sprite's current frame
+		kRenLights = 8,       // RenLights + RenLight[count]: a section's light-emitting blocks (sent after
+		                      // its kRenSection; 0 = none)
+		kRenSolids = 10,      // RenSolids + 512-byte bitset (bit x + 16z + 256y): which blocks of a section
+		                      // Satisfactory's pioneer, creatures and vehicles collide with (0 = none)
+	};
+
+	struct RenLights
+	{
+		std::int32_t  sx, sy, sz;  // section coords, as in RenSection
+		std::uint32_t count;
+	};
+
+	enum LightKind : std::uint8_t
+	{
+		kLightSteady = 0,
+		kLightFlame = 1,  // torches, fire, campfires, candles: flicker
+		kLightLava = 2,   // lava, magma: a slow glow
+	};
+
+	struct RenLight
+	{
+		std::uint8_t  x, y, z;  // block within the section
+		std::uint8_t  level;    // Minecraft light emission, 1-15
+		std::uint32_t color;    // RGB8 (r low byte); top byte: LightKind in bits 0-3, hazard in 4-7
+	};
+	static_assert(sizeof(RenLight) == 8);
+
+	struct RenSolids
+	{
+		std::int32_t  sx, sy, sz;  // section coords, as in RenSection
+		std::uint32_t count;       // solid blocks (0: none, and no bitset follows)
+	};
+
+	struct RenSection
+	{
+		std::int32_t  sx, sy, sz;   // section coords (16-block cubes)
+		std::uint32_t vertexCount;  // multiple of 3
+	};
+	static_assert(sizeof(RenSection) == 16);
+
+	struct RenAtlas
+	{
+		std::uint32_t width, height;
+	};
+
+	struct RenAtlasRegion
+	{
+		std::uint32_t x, y, width, height;  // pixels in the combined atlas (kRenAtlas)
+	};
+
+	struct RenTexture
+	{
+		std::uint32_t id;  // 1+, referenced by RenBatch::texture
+		std::uint32_t width, height;
+		std::uint32_t pad;
+	};
+
+	struct RenAvatar
+	{
+		std::uint32_t batchCount;
+		std::uint32_t vertexCount;
+		std::int64_t  poseQpc;  // QueryPerformanceCounter of the moment this pose shows (Satisfactory
+		                        // interpolates between poses on its own clock, like the camera's ticks)
+	};
+	static_assert(sizeof(RenAvatar) == 16);
+
+	struct RenScene
+	{
+		double        originX, originY, originZ;  // MC block the positions are relative to
+		std::uint32_t batchCount;
+		std::uint32_t vertexCount;
+	};
+	static_assert(sizeof(RenScene) == 32);
+
+	struct RenBatch
+	{
+		std::uint32_t texture;  // 0: the block/item atlas, else a RenTexture id
+		std::uint32_t first;    // first vertex
+		std::uint32_t count;    // vertices (multiple of 3)
+		std::uint32_t flags;    // bit0: translucent (blended)
+	};
+
+	struct RenVertex
+	{
+		float         x, y, z;  // MC coords (blocks), relative to the message's origin
+		float         u, v;     // texture UV
+		std::uint32_t color;    // RGBA8 (r in the low byte): tint * ambient occlusion
+		std::uint32_t light;    // low byte: block light 0-15, next byte: sky light 0-15
+		std::uint32_t flags;    // bit0: cutout (alpha test), bit1: translucent, bits 4-6: face normal
+		                        // (Direction ordinal + 1), bits 8-11: block light emission (0-15, sections)
+	};
+	static_assert(sizeof(RenVertex) == 32);
+
+	// ---- world entities @0x1C000 (MC -> Satisfactory, seqlock, as SkyCraft) ----------------------
+	// Small Minecraft things drawn each frame, and the outline of the targeted block. Phase 3a uses the
+	// outline and block-breaking cracks; dropped items and arrows come later.
+	inline constexpr std::uint32_t kMaxWorldEntities = 160;
+
+	enum WorldEntityKind : std::uint32_t
+	{
+		kWeArrow = 1,
+		kWeItem = 2,
+		kWeTrident = 3,
+		kWeBlock = 4,
+		kWeCrack = 5,   // block-breaking cracks over the box at (x, y, z) of size ext, uv[0] = crack stage
+		kWeShadow = 6,
+	};
+
+	struct WorldEntity
+	{
+		std::uint32_t kind;        // WorldEntityKind
+		std::uint32_t id;          // MC entity id (stable while it exists)
+		float         x, y, z;     // MC coords
+		float         yaw, pitch;  // MC degrees
+		float         scale;
+		float         ext[3];      // kWeCrack: box size
+		float         uv[3][4];    // atlas rects {u0, v0, u1, v1}
+		std::uint32_t tint;        // RGBA8; 0 = none
+	};
+	static_assert(sizeof(WorldEntity) == 96);
+
+	struct WorldEntities
+	{
+		std::uint32_t seq;
+		std::uint32_t count;
+		std::uint32_t hasSelection;           // draw an outline around the targeted block
+		float         selMin[3], selMax[3];   // MC coords
+		std::uint8_t  pad[0x40 - 36];
+		WorldEntity   entities[kMaxWorldEntities];
+	};
+	static_assert(sizeof(WorldEntities) == 0x40 + sizeof(WorldEntity) * kMaxWorldEntities);
+	static_assert(kOffWorldEntities + sizeof(WorldEntities) <= kOffCollisionRing);
 
 	// ---- coordinate mapping (Satisfactory side) ------------------------------------------------
 	// Unreal: Z up, left-handed, centimetres. Minecraft: Y up, right-handed, blocks. Swapping the Y

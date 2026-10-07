@@ -18,6 +18,8 @@ namespace satiscraftory
 		static void SetRouting(bool bRoute, bool bMcScreenOpen, int32 ViewportW, int32 ViewportH);
 		// Mouse-look movement since the last call (raw counts; +x right, +y down).
 		static void ConsumeLook(float& OutDx, float& OutDy);
+		// Minecraft's cursor while one of its screens is open, in viewport pixels.
+		static FIntPoint Cursor();
 
 		virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override {}
 		virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override;

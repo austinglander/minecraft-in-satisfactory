@@ -1,9 +1,9 @@
-package dev.satiscraftory.client.mixin;
+package dev.satiscraftory.mixin;
 
-import dev.satiscraftory.client.SatisClient;
-import dev.satiscraftory.client.SatisCollider;
-import net.minecraft.client.player.LocalPlayer;
+import dev.satiscraftory.world.SatisCollider;
+import dev.satiscraftory.world.SatisCollision;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -11,14 +11,14 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * After vanilla has collided the local player's movement with Minecraft blocks, collide it with
- * Satisfactory's exact triangles (smooth slopes instead of voxel stair-steps), as SkyCraft does.
+ * Players walk on Satisfactory's exact triangles (SatisCollider), on the client and on the integrated
+ * server alike, so both agree on where the ground is.
  */
 @Mixin(Entity.class)
-public abstract class EntityCollideMixin {
+public abstract class PlayerCollideMixin {
 	@Inject(method = "collide", at = @At("RETURN"), cancellable = true)
 	private void satiscraftory$smoothSatisfactoryCollision(Vec3 movement, CallbackInfoReturnable<Vec3> cir) {
-		if ((Object) this instanceof LocalPlayer player && SatisClient.linked() && !player.noPhysics) {
+		if ((Object) this instanceof Player player && !player.noPhysics && SatisCollision.usesSmoothCollider(player)) {
 			cir.setReturnValue(SatisCollider.collide(player, cir.getReturnValue()));
 		}
 	}

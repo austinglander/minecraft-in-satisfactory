@@ -47,6 +47,7 @@ public final class SatisClient {
 	private static boolean hostStalled;
 	// Where the player waits while Satisfactory is in plain Pioneer mode (or gone).
 	private static Vec3 parkedPos;
+	private static int renderErrors;
 
 	private SatisClient() {
 	}
@@ -174,7 +175,7 @@ public final class SatisClient {
 		if (ready && host.inGame() && !host.loading()) {
 			// The pioneer's feet can sit a fraction of a voxel inside the ground. Minecraft's collision
 			// never pushes you out of a shape, so you'd drop through: lift out first.
-			double ground = SatisCollider.groundAt(holdPos.x, holdPos.y, holdPos.z, 2.5);
+			double ground = dev.satiscraftory.world.SatisCollider.groundAt(holdPos.x, holdPos.y, holdPos.z, 2.5);
 			if (!Double.isNaN(ground) && ground > holdPos.y) {
 				player.setPos(holdPos.x, ground, holdPos.z);
 				player.yo = ground;
@@ -340,6 +341,19 @@ public final class SatisClient {
 		mc.guiScale = minecraft.getWindow().getGuiScale();
 		mc.frameCounter = ++frameCounter;
 		SatisLink.writeMcState(mc);
+
+		if ((flags & Proto.MC_IN_WORLD) != 0) {
+			// Steve (third person) and the textures he needs, for Satisfactory to draw (Phase 2).
+			try {
+				dev.satiscraftory.client.render.RenderSync.frame(minecraft, minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(false));
+			} catch (RuntimeException e) {
+				if (renderErrors++ < 5) {
+					SatisCraftory.LOG.error("SatisCraftory: render export failed", e);
+				}
+			}
+			// Hand + HUD + screens for Satisfactory to draw over its view (Phase 2).
+			FrameExporter.capture(minecraft);
+		}
 	}
 
 	/** End of the frame: render at most once per Satisfactory frame instead of spinning freely (as SkyCraft). */

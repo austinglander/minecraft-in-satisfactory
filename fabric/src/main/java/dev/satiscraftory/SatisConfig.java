@@ -16,16 +16,49 @@ public final class SatisConfig {
 		# Extra speed while sprinting, on top of Minecraft's own +30% (0.5 = +50%: sprint ~1.95x walking),
 		# closer to Satisfactory's sprint (DESIGN.md D12).
 		sprintBoost=0.5
+		# Your skin: any Minecraft username (looked up through Mojang's skin service). Changes apply within
+		# a few seconds, no restart needed. Empty: Minecraft's default skin.
+		skin=TreesOne
+		# Slide (crouch while running, like Satisfactory's): starting speed in m/s (Minecraft's sprint is 5.6,
+		# SatisCraftory's ~8.4); 0 turns sliding off. A slide that's already faster keeps its speed.
+		slideSpeed=11
+		# Fraction of its speed a slide keeps per second on flat ground (1 = never slows down).
+		slideDecay=0.5
+		# How strongly slopes speed slides up going down (and slow them going up); 0 = slopes don't matter.
+		slideSlope=1.0
 		""";
 
 	public static double jumpStrength = 0.60;
 	public static double sprintBoost = 0.5;
+	public static String skin = "TreesOne";
+	public static double slideSpeed = 11.0;
+	public static double slideDecay = 0.5;
+	public static double slideSlope = 1.0;
+	private static long loadedModified;
 
 	private SatisConfig() {
 	}
 
+	private static Path file() {
+		return FabricLoader.getInstance().getConfigDir().resolve("satiscraftory.properties");
+	}
+
+	/** Reloads the file if it changed since the last load; true if it did. */
+	public static boolean reloadIfChanged() {
+		try {
+			long modified = Files.getLastModifiedTime(file()).toMillis();
+			if (modified != loadedModified) {
+				load();
+				return true;
+			}
+		} catch (IOException e) {
+			// not there (yet): keep what we have
+		}
+		return false;
+	}
+
 	public static void load() {
-		Path file = FabricLoader.getInstance().getConfigDir().resolve("satiscraftory.properties");
+		Path file = file();
 		Properties props = new Properties();
 		try {
 			if (!Files.exists(file)) {
@@ -37,9 +70,23 @@ public final class SatisConfig {
 			}
 			jumpStrength = Double.parseDouble(props.getProperty("jumpStrength", "0.60").trim());
 			sprintBoost = Double.parseDouble(props.getProperty("sprintBoost", "0.5").trim());
+			if (props.getProperty("skin") == null) {
+				// A file from before skins existed: add the setting so it's there to change.
+				Files.writeString(file, "# Your skin: any Minecraft username (Mojang's skin service). Empty: Minecraft's default skin.\nskin=TreesOne\n",
+					java.nio.file.StandardOpenOption.APPEND);
+			}
+			skin = props.getProperty("skin", "TreesOne").trim();
+			if (props.getProperty("slideSpeed") == null) {
+				Files.writeString(file, "# Slide (crouch while running): start speed m/s (0 = off), fraction kept per second, slope strength.\nslideSpeed=11\nslideDecay=0.5\nslideSlope=1.0\n",
+					java.nio.file.StandardOpenOption.APPEND);
+			}
+			slideSpeed = Double.parseDouble(props.getProperty("slideSpeed", "11").trim());
+			slideDecay = Double.parseDouble(props.getProperty("slideDecay", "0.5").trim());
+			slideSlope = Double.parseDouble(props.getProperty("slideSlope", "1.0").trim());
+			loadedModified = Files.getLastModifiedTime(file).toMillis();
 		} catch (IOException | NumberFormatException e) {
 			SatisCraftory.LOG.warn("SatisCraftory: couldn't read {}; using defaults", file, e);
 		}
-		SatisCraftory.LOG.info("SatisCraftory: config loaded (jumpStrength {}, sprintBoost {})", jumpStrength, sprintBoost);
+		SatisCraftory.LOG.info("SatisCraftory: config loaded (jumpStrength {}, sprintBoost {}, skin '{}', slide {} m/s, {}/s, slope {})", jumpStrength, sprintBoost, skin, slideSpeed, slideDecay, slideSlope);
 	}
 }

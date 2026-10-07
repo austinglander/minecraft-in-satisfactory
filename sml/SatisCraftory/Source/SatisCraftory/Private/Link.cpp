@@ -214,6 +214,90 @@ namespace satiscraftory
 		return true;
 	}
 
+	bool FLink::ReadWorldEntities(proto::WorldEntities& Out) const
+	{
+		if (!Base) {
+			return false;
+		}
+		const auto* Src = At<proto::WorldEntities>(proto::kOffWorldEntities);
+		for (int Attempt = 0; Attempt < 16; ++Attempt) {
+			const uint32 S1 = Atomic(const_cast<uint32&>(Src->seq)).load(std::memory_order_acquire);
+			if (S1 & 1) {
+				::YieldProcessor();
+				continue;
+			}
+			const uint32 Count = FMath::Min<uint32>(Src->count, proto::kMaxWorldEntities);
+			std::memcpy(&Out, Src, offsetof(proto::WorldEntities, entities) + Count * sizeof(proto::WorldEntity));
+			std::atomic_thread_fence(std::memory_order_acquire);
+			if (Atomic(const_cast<uint32&>(Src->seq)).load(std::memory_order_relaxed) == S1) {
+				Out.count = Count;
+				return S1 != 0;
+			}
+		}
+		return false;
+	}
+
+	void FLink::DrainRender(TFunctionRef<void(uint32, const uint8*, uint32)> Fn, uint64 MaxBytes)
+	{
+		if (!Base) {
+			return;
+		}
+		uint8* Ring = Base + proto::kOffRenderRing;
+		auto& HeadRef = *reinterpret_cast<uint64*>(Ring + proto::kRenRingHeadOff);
+		auto& TailRef = *reinterpret_cast<uint64*>(Ring + proto::kRenRingTailOff);
+		const uint64 Head = Atomic(HeadRef).load(std::memory_order_acquire);
+		uint64 Tail = Atomic(TailRef).load(std::memory_order_relaxed);
+		const uint8* Data = Ring + proto::kRenRingDataOff;
+		constexpr uint64 Size = proto::kRenRingDataBytes;
+		uint64 Done = 0;
+		while (Tail < Head && Done < MaxBytes) {
+			const uint64 Pos = Tail % Size;
+			const auto* Hdr = reinterpret_cast<const proto::ColMsgHeader*>(Data + Pos);
+			if (Hdr->type == proto::kRenPad) {
+				Tail += Size - Pos;
+				continue;
+			}
+			Fn(Hdr->type, Data + Pos + sizeof(proto::ColMsgHeader), Hdr->payloadBytes);
+			const uint64 MsgBytes = (sizeof(proto::ColMsgHeader) + Hdr->payloadBytes + 7) & ~7ull;
+			Tail += MsgBytes;
+			Done += MsgBytes;
+		}
+		Atomic(TailRef).store(Tail, std::memory_order_release);
+	}
+
+	bool FLink::AcquireOverlayFrame()
+	{
+		if (!Base) {
+			return false;
+		}
+		auto& State = At<proto::OverlayCtl>(proto::kOffOverlayCtl)->state;
+		if (!(Atomic(State).load(std::memory_order_acquire) & proto::kOverlayDirty)) {
+			return false;
+		}
+		const uint32 Old = Atomic(State).exchange(OverlayFront, std::memory_order_acq_rel);
+		OverlayFront = Old & 3;
+		return true;
+	}
+
+	void FLink::ResetOverlay()
+	{
+		if (!Base) {
+			return;
+		}
+		Atomic(At<proto::OverlayCtl>(proto::kOffOverlayCtl)->state).store(0, std::memory_order_release);
+		OverlayFront = 2;
+	}
+
+	const uint8* FLink::FrontPixels() const
+	{
+		return Base + proto::kOffOverlayPixels + proto::kOverlaySlotBytes * OverlayFront;
+	}
+
+	const proto::OverlaySlotHdr* FLink::FrontHeader() const
+	{
+		return At<proto::OverlaySlotHdr>(proto::kOffOverlaySlotHdr + sizeof(proto::OverlaySlotHdr) * OverlayFront);
+	}
+
 	bool FLink::WriteCollision(proto::ColType Type, const void* Payload, uint32 Bytes)
 	{
 		if (!Base) {

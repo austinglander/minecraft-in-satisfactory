@@ -17,7 +17,7 @@ import sys
 import time
 
 MAGIC = 0x43544153  # "SATC"
-VERSION = 2
+VERSION = 7
 NAME = os.environ.get("SATISCRAFTORY_LINK", "Local\\SatisCraftory_v1")
 OFF_HOST = 0x100
 OFF_MC = 0x200
@@ -47,12 +47,25 @@ def mc_to_ue(x, y, z):
 
 class Link:
     def __init__(self):
+        # Never take over a live link: if the mapping exists, the real Satisfactory (or another fake) owns it.
+        k32.OpenFileMappingW.restype = ctypes.c_void_p
+        existing = k32.OpenFileMappingW(4, False, NAME)  # FILE_MAP_READ
+        if existing:
+            k32.CloseHandle(ctypes.c_void_p(existing))
+            sys.exit(f"fake Satisfactory: {NAME} already exists (Satisfactory running?); refusing to start")
         self.m = mmap.mmap(-1, SIZE, tagname=NAME)
         for off, n in ((0, 0x100), (OFF_HOST, 0x40), (OFF_MC, 0x100), (OFF_IN, 0x80), (OFF_EVENTS, 0x80)):
             self.m[off:off + n] = bytes(n)
         struct.pack_into("<IIII", self.m, 0, MAGIC, VERSION, os.getpid(), 0)
         self.seq = 0
         self.teleport_seq = 1
+        self.front = 2
+        self.render_counts = {}
+        self.last_avatar = None
+        self.last_scene = None
+        self.summary_at = None
+        self.m[OFF_RENDER:OFF_RENDER + 0x80] = bytes(0x80)
+        self.m[0x300:0x400] = bytes(0x100)
 
     def heartbeat(self):
         struct.pack_into("<Q", self.m, 0x10, k32.GetTickCount64())
@@ -141,6 +154,91 @@ class Link:
         struct.pack_into("<HHiii", self.m, OFF_IN + 0x80 + (head % 4096) * 16, typ, code, a, b, c)
         struct.pack_into("<Q", self.m, OFF_IN, head + 1)
 
+    def save_overlay(self, path):
+        """Takes the newest overlay frame (triple buffer, as the C++ side) and writes it as a PNG."""
+        import zlib
+        OFF_OVL, OFF_OVL_HDR = 0x300, 0x340
+        state = struct.unpack_from("<I", self.m, OFF_OVL)[0]
+        if not state & 4:
+            return False
+        struct.pack_into("<I", self.m, OFF_OVL, self.front)
+        self.front = state & 3
+        w, h, flags = struct.unpack_from("<III", self.m, OFF_OVL_HDR + 0x40 * self.front)
+        base = OFF_PIX + SLOT * self.front
+        raw = bytearray()
+        rows = range(h - 1, -1, -1) if flags & 1 else range(h)
+        alpha_px = 0
+        for y in rows:
+            row = self.m[base + y * w * 4: base + (y + 1) * w * 4]
+            alpha_px += sum(1 for i in range(3, len(row), 4 * 16) if row[i])
+            raw += b"\x00" + row
+        def chunk(tag, data):
+            return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+        png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b"")
+        open(path, "wb").write(png)
+        print(f"  saved overlay {w}x{h} to {path} (~{alpha_px * 16} non-transparent pixels)")
+        return True
+
+    def drain_render(self):
+        """Consumes the render ring; reports what arrived (counts per type, the latest avatar)."""
+        RR_DATA = (64 << 20) - 0x80
+        head = struct.unpack_from("<Q", self.m, OFF_RENDER)[0]
+        tail = struct.unpack_from("<Q", self.m, OFF_RENDER + 0x40)[0]
+        while tail < head:
+            pos = tail % RR_DATA
+            typ, size = struct.unpack_from("<II", self.m, OFF_RENDER + 0x80 + pos)
+            if typ == 0:
+                tail += RR_DATA - pos
+                continue
+            body = OFF_RENDER + 0x80 + pos + 8
+            self.render_counts[typ] = self.render_counts.get(typ, 0) + 1
+            if typ == 1:
+                w, h = struct.unpack_from("<II", self.m, body)
+                print(f"  render: atlas {w}x{h}")
+            elif typ == 4:
+                tid, w, h = struct.unpack_from("<III", self.m, body)
+                print(f"  render: texture {tid} {w}x{h}")
+            elif typ == 2:
+                sx, sy, sz, nv = struct.unpack_from("<iiiI", self.m, body)
+                glow = max((struct.unpack_from("<I", self.m, body + 16 + i * 32 + 28)[0] >> 8) & 0xF for i in range(nv)) if nv else 0
+                print(f"  render: section {sx} {sy} {sz}: {nv} vertices, brightest emitter {glow}")
+            elif typ == 8:
+                sx, sy, sz, n = struct.unpack_from("<iiiI", self.m, body)
+                print(f"  render: lights {sx} {sy} {sz}: {n}")
+            elif typ == 10:
+                sx, sy, sz, n = struct.unpack_from("<iiiI", self.m, body)
+                print(f"  render: solids {sx} {sy} {sz}: {n} blocks")
+            elif typ == 6:
+                nb, nv = struct.unpack_from("<II", self.m, body + 24)
+                self.last_scene = (nb, nv)
+            elif typ == 5:
+                nb, nv = struct.unpack_from("<II", self.m, body)
+                if nb and nv:
+                    vs = body + 16 + nb * 16
+                    xs, ys, zs = [], [], []
+                    for i in range(nv):
+                        x, y, z = struct.unpack_from("<3f", self.m, vs + i * 32)
+                        xs.append(x); ys.append(y); zs.append(z)
+                    self.last_avatar = (nb, nv, max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs), min(ys))
+            tail += (8 + size + 7) & ~7
+        struct.pack_into("<Q", self.m, OFF_RENDER + 0x40, tail)
+
+    def type_command(self, text):
+        """Opens Minecraft's chat (T), types text through the input ring, presses Enter."""
+        def pump(frames):
+            for _ in range(frames):
+                self.heartbeat()
+                self.write_host(*PIONEER)
+                self.drain_render()
+                time.sleep(1 / 60)
+        self.push_input(1, 23, 1); self.push_input(1, 23, 0)  # T
+        pump(20)
+        for ch in text:
+            self.push_input(5, 0, ord(ch))
+        pump(10)
+        self.push_input(1, 40, 1); self.push_input(1, 40, 0)  # Enter
+        pump(30)
+
     def drain_events(self):
         head = struct.unpack_from("<Q", self.m, OFF_EVENTS)[0]
         tail = struct.unpack_from("<Q", self.m, OFF_EVENTS + 0x40)[0]
@@ -159,6 +257,8 @@ def main():
     last_print = 0.0
     sent_world = False
     walk_at = None
+    shot_at = None
+    avatar_at = None
     while time.time() < end:
         if not sent_world and struct.unpack_from("<I", link.m, 0x0C)[0]:
             link.heartbeat()
@@ -167,7 +267,18 @@ def main():
             print("  sent collision: floor at y=%.1f and a ramp rising east" % PIONEER[1])
             walk_at = time.time() + 15.0  # after Minecraft has opened its world
         if sent_world and walk_at and time.time() >= walk_at:
-            print("  holding W (forward, +Z at yaw 0) for 1.5 s")
+            if os.environ.get("SATISCRAFTORY_PICKUP") == "1":
+                # Diamonds on the path ahead (no pickup delay); walking over them should collect all.
+                if os.environ.get("SATISCRAFTORY_PICKUP_STONE") == "1":
+                    link.type_command("/fill ~-2 ~-1 ~1 ~2 ~-1 ~14 minecraft:stone")
+                link.type_command('/summon minecraft:item ~ ~0.5 ~ {Item:{id:"minecraft:emerald",count:1},PickupDelay:0}')
+                print("  summoning 5 diamonds ahead (and an emerald at the feet)")
+                for k in range(5):
+                    link.type_command('/summon minecraft:item ~%.1f ~0.5 ~%d {Item:{id:"minecraft:diamond",count:1},PickupDelay:0}' % ((k % 3 - 1) * 0.6, 2 + 2 * k))
+                link.type_command("/clear @s minecraft:diamond")
+                for _ in range(180):
+                    link.heartbeat(); link.write_host(*PIONEER); link.drain_render(); time.sleep(1 / 60)
+            print("  holding W (forward, +Z at yaw 0)")
             sprint = os.environ.get("SATISCRAFTORY_SPRINT") == "1"
             sprint_key = int(os.environ.get("SATISCRAFTORY_SPRINT_KEY", "224"))
             if sprint:
@@ -177,10 +288,17 @@ def main():
                     link.write_host(*PIONEER)
                     time.sleep(1 / 60)
             link.push_input(1, 26, 1)
-            t_end = time.time() + 1.5
+            # SATISCRAFTORY_SNEAK=<seconds>: hold Left Shift (crouch; a slide if sprinting) from then on.
+            sneak = os.environ.get("SATISCRAFTORY_SNEAK")
+            sneak_at = time.time() + float(sneak) if sneak else None
+            t_end = time.time() + float(os.environ.get("SATISCRAFTORY_WALK", "1.5"))
             t0 = time.time()
             last_q = None
             while time.time() < t_end:
+                if sneak_at and time.time() >= sneak_at:
+                    print("    crouch (Left Shift) down")
+                    link.push_input(1, 225, 1)
+                    sneak_at = None
                 link.heartbeat()
                 link.write_host(*PIONEER)
                 q = struct.unpack_from("<q", link.m, OFF_MC + 0x68)[0]
@@ -190,13 +308,55 @@ def main():
                     print(f"    t={time.time() - t0:5.2f}s tick: z {pz_:.3f} -> {cz_:.3f} (step {cz_ - pz_:.3f}) y {cy_:.2f}")
                 time.sleep(1 / 240)
             link.push_input(1, 26, 0)
+            if sneak:
+                link.push_input(1, 225, 0)
             if sprint:
                 link.push_input(1, sprint_key, 0)
             walk_at = None
             print("  released W")
+            if os.environ.get("SATISCRAFTORY_PICKUP") == "1":
+                for _ in range(60):
+                    link.heartbeat(); link.write_host(*PIONEER); link.drain_render(); time.sleep(1 / 60)
+                link.type_command("/clear @s minecraft:diamond 0")
+                link.type_command("/clear @s minecraft:emerald 0")
+                link.type_command("/data get entity @s Pos")
+                link.type_command("/execute as @e[type=minecraft:item] run data get entity @s Pos")
+                link.type_command("/execute as @e[type=minecraft:item] run data get entity @s PickupDelay")
+                print("  asked how many diamonds the player has (see Minecraft's log: [CHAT])")
+            shot_at = time.time() + 2.0
+        if sent_world and shot_at and time.time() >= shot_at:
+            out = os.environ.get("SATISCRAFTORY_OVERLAY_PNG", os.path.join(os.environ.get("TEMP", "."), "overlay.png"))
+            if link.save_overlay(out):
+                shot_at = None
+                if os.environ.get("SATISCRAFTORY_F5") == "1":
+                    print("  pressing F5 (third person)")
+                    link.push_input(1, 62, 1)
+                    link.push_input(1, 62, 0)
+                    avatar_at = time.time() + 3.0
+        if os.environ.get("SATISCRAFTORY_SETBLOCK") == "1" and shot_at is None and sent_world and not getattr(link, "placed", False) and walk_at is None and link.render_counts.get(1):
+            link.placed = True
+            print("  typing /setblock commands")
+            link.type_command("/setblock ~2 ~ ~ minecraft:stone")
+            link.type_command("/setblock ~2 ~1 ~ minecraft:glass")
+            link.type_command("/setblock ~2 ~2 ~ minecraft:oak_leaves")
+            link.type_command("/setblock ~2 ~3 ~ minecraft:torch")
+            link.type_command("/summon minecraft:pig ~3 ~ ~2")
+            link.summary_at = time.time() + 4.0
+        if link.summary_at and time.time() >= link.summary_at:
+            link.summary_at = None
+            print(f"  render messages so far: {link.render_counts}; last scene: {link.last_scene}")
+        if avatar_at and time.time() >= avatar_at:
+            avatar_at = None
+            print(f"  render messages so far: {link.render_counts}")
+            if link.last_avatar:
+                nb, nv, dx, dy, dz, y0 = link.last_avatar
+                print(f"  avatar: {nb} batches, {nv} vertices, size {dx:.2f} x {dy:.2f} x {dz:.2f} blocks, lowest y {y0:.2f}")
+            else:
+                print("  avatar: none received")
         link.heartbeat()
         link.write_host(*PIONEER)
         link.drain_events()
+        link.drain_render()
         now = time.time()
         if now - last_print > 1.0:
             last_print = now

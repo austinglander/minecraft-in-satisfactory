@@ -130,6 +130,131 @@ Journal for the project (paths, versions, findings, failures, next steps).
 - **Process hygiene slip:** a cleanup matched `*gradle*` and stopped Java processes I hadn't started.
   Now: launch with `Start-Process -PassThru`, record the PID, stop only that process tree.
 
+## 2026-10-05 — Phase 1 committed; Phase 2a (overlay)
+- Commit on branch `phase-1` (main unborn). `fabric/run/` and `fabric/bin/` (VS Code Java output) ignored.
+- Protocol v3: OverlayCtl/OverlaySlotHdr (SkyCraft's triple buffer). MC: FrameExporter (SkyCraft port,
+  async GPU readback of the main target), LevelRendererMixin (skip level render),
+  WaitingForPlayerChunkMixin (without it MC sits on "Loading terrain…" forever once the level isn't
+  rendered). Satisfactory: FOverlay = transient PF_R8G8B8A8 sRGB texture updated via
+  UpdateTextureRegions (rows flipped, copy freed on the render thread) + SSatisOverlay leaf widget on
+  the game viewport (ZOrder 1000, HitTestInvisible) drawing with ESlateDrawEffect::PreMultipliedAlpha,
+  plus our own crosshair (MC's invert-blend crosshair vanishes on a transparent target) and a cursor
+  while an MC screen is open. D7: AFGHUD::SetShowCrossHair(false) + UFGGameUI::SetPawnHUDVisibility
+  (Collapsed) in MC mode, restored after.
+- Fake host now saves the overlay as PNG (`%TEMP%\overlay.png`): verified hand + hotbar on transparent.
+
+## 2026-10-05 — Phase 2b (Steve)
+- Protocol v4: render ring (RenAtlas/RenAtlasRegion/RenTexture/RenAvatar/RenBatch/RenVertex, SkyCraft
+  layout). MC: SatisAtlas (SkyAtlas port, 2048x2576 block+item atlas, 56 animated sprites),
+  AvatarExporter (avatar capture only; scene/ragdoll left for later), RenderSync, 6 accessor mixins.
+  Fake host verified: skin 64x64 (texture 1), avatar 432 verts, ~1.0x1.92x0.53 blocks.
+- Satisfactory: FMcRender (rooted transient textures, MIDs of /SatisCraftory/Materials/M_McCutout|
+  M_McTranslucent with param "Tex"; UProceduralMeshComponent on a transient actor at the interpolated
+  feet; Y/Z swap mirrors geometry → indices reversed, normal = (C-A)x(B-A)). Camera: MC F5 modes with
+  SkyCraft's zoom easing. Materials made headless: `UnrealEditor-Cmd FactoryGame.uproject
+  -run=pythonscript -script=tools/make_materials.py -unattended` (saved into sml/SatisCraftory/Content).
+  ProceduralMeshComponent ships with the game (Engine/Plugins/Runtime/ProceduralMeshComponent).
+- **Gotcha:** the dev client ran with quitWithHost=false, so a client I'd started for the owner kept
+  running and shared `fabric/run` with my test client → corrupt world. runClient now quits with the host.
+- Animated sprites: ~400 atlas-region messages/s; fine now, revisit for Phase 3.
+
+- Owner test of Steve: visible in F5, but (1) lighting inverted, (2) F5 camera ignores Satisfactory
+  walls, (3) motion steps. Fixes: (1) normals were outward but the reversed index order made the
+  outside a back face (two-sided material flips back-face normals) → keep MC's index order with
+  normal (C-A)x(B-A). (2) CameraZoomMixin + SatisClip/SatisRay (SkyCraft ports; also needed for
+  Phase 3 placement; +9 ray tests). (3) Steve arrived at ~45-50 fps vs Satisfactory's own rate →
+  protocol v5 stamps each pose (RenAvatar.poseQpc); FMcRender keeps ~6 poses and draws at
+  now − adaptive delay (max recent gap + 4 ms), lerping vertices when topology matches.
+  Verified DeltaTracker.getGameTimeDeltaPartialTick(false) returns the live partial tick (javap).
+
+- Owner: lighting too harsh (dark away from the sun, washed out facing it); **the pose delay was more
+  jarring than the steps → reverted** (newest pose at once; poseQpc kept in the protocol, unused).
+  Lighting: materials get scalar params Albedo (base × 0.7) and Ambient (emissive = colour × 0.35),
+  values from `%LOCALAPPDATA%\FactoryGame\Saved\SatisCraftory.ini` (FHostConfig, read on F8 enter).
+- **Gotcha (make_materials.py):** headless, `does_asset_exist` is false for plugin assets (registry not
+  scanned) and re-creating fails ("already exists… unattended"); `unreal.load_asset` works → rebuild in
+  place with `delete_all_material_expressions`.
+
+## 2026-10-05 — Phase 3a (blocks)
+- Owner: Phase 2 "pretty good"; optimization noted for later (DESIGN §14b: MC UI lag, Steve steps).
+- Protocol v6: kRenSection/RenSection, WorldEntities table (SkyCraft layout; outline + kWeCrack used).
+  MC: SectionExporter (WorldExporter meshing port: dirty queue via LevelExtractorMixin, MC block +
+  fluid renderers, unshade), EntityPickMixin (crosshair hits Satisfactory triangles, PICK placement
+  cell), ClientLevelAccessor (cracks). Satisfactory: FMcBlocks (one ProceduralMesh per section under a
+  transient actor; solid + translucent parts; CPU copy kept so a world reload rebuilds; outline = 12
+  black bars with a 1x1 white texture material; cracks = atlas crack UVs on a box).
+- Fake host can type MC commands (T, kInText…, Enter): `SATISCRAFTORY_SETBLOCK=1` → stone 36, +glass
+  30, +leaves 36 vertices, section re-meshed at once.
+
+## 2026-10-05 — Phase 3b
+- Owner test of 3a: works; outline too thick (0.012 → 0.005), no particles / pistons (scene capture),
+  water won't sit on Satisfactory ground, no block collision in pioneer mode, blocks too bright (the
+  entity Ambient glow applied to blocks).
+- Fixes: separate block lighting (BlockAlbedo 0.6, BlockAmbient 0; materials keyed texture<<2|translucent<<1|block),
+  ini gains keys automatically. Ported SkyCraft's ItemMixin, FlowingFluidMixin, BlockStateBaseMixin,
+  FallingBlockMixin, ProjectileUtilMixin, ProjectileMixin, AbstractArrowMixin (clip only) + SatisCollision
+  FILL info + fluid ground squeeze in SectionExporter.
+- Protocol v7: kRenLights (+BlockLightColors port), kRenSolids, kRenScene. MC: scene capture restored
+  (all entities but the player, block entities incl. moving pistons, particles). Satisfactory: scene
+  procedural mesh; nearest 32 block lights as UPointLightComponents (candelas = BlockLightCandelas ×
+  level/15, radius = level blocks, no shadows); per-section collision = greedy-merged boxes as convex
+  hulls on a hidden ProceduralMesh (BlockAll); all our actors tagged "SatisCraftory" and skipped by
+  FCollision (so Minecraft doesn't get its own blocks back as Satisfactory geometry).
+- Fake host verified: section/solids/lights messages per block change; scene messages incl. the
+  summoned pig's texture.
+
+- Owner removed the need for our crosshair: MC's own crosshair does come through the overlay → removed.
+- Owner test of 3b: lighting uneven; glowstone black with a blinding halo; signs only on MC blocks + no
+  sign text; MC /time changes "all lighting"; item pickup inconsistent; mobs can't pathfind on terrain.
+  Fixes: emission in RenVertex flags bits 8-11 → UV1.x → material "Glow" (BlockGlow); point lights use
+  bUseInverseSquaredFalloff=false, exponent 2 (BlockLightBrightness, unitless); MC world held at clear
+  noon (time set noon / weather clear when off, every second); SignSupportMixin / WallSignSupportMixin
+  (signs + banners on Satisfactory surfaces); PathTypeMixin (cells with enough Satisfactory geometry are
+  BLOCKED for WalkNodeEvaluator). Verified (javap) MC 26.3 does bake directional face shade into block
+  colours (BlockModelLighter.getDirectionalBrightness → QuadInstance colour), so unshade() stays.
+  Sign text → backlog (DESIGN §14b). Item pickup: asked owner for details.
+
+## 2026-10-05 — Skin config; crouch fix; slide
+- Skin: `skin=<username>` in `fabric/run/config/satiscraftory.properties` (default TreesOne, live reload
+  every 2 s). SkinOverride resolves it with MC's profile resolver + SkinManager; AbstractClientPlayerMixin
+  returns it for the local player. Downloaded skins are DynamicTextures, which AvatarExporter can read.
+  Fake host: "skin of 'TreesOne' (minecraft:skins/4aea…)".
+- Crouch froze on Satisfactory ground: Player.canFallAtLeast only sees block collision, and the player
+  skips Satisfactory voxels (smooth collider), so every direction looked like a drop. PlayerEdgeMixin also
+  samples triangles under the moved feet (centre + corners, TriCollider.groundAt). Edge protection is kept
+  on both kinds of ground. Fake host: crouch walk 0.065 blocks/tick on the triangle floor (was 0).
+- Slide (client Slide.java; config slideSpeed 11 m/s, slideDecay 0.5/s, slideSlope 1.0): crouch while
+  running (≥0.25 b/t) on the ground → horizontal velocity max(current, slideSpeed), set before each tick;
+  measured displacement carries it (walls), decays per second, gains/loses 0.08·slope·sine on slopes;
+  3 coyote ticks; steering 6%/tick toward input. Jumping carries the speed through the air (0.995/tick);
+  landing with crouch held slides on (chaining). Slides go off edges (SlideState read by PlayerEdgeMixin).
+  Fake host: sprint 0.42 → slide 0.59 b/t, ~1.8 s to crouch-walk speed.
+- Fake host: SATISCRAFTORY_SNEAK=<s> (hold Left Shift from then), SATISCRAFTORY_WALK=<s>. Its F5 no
+  longer detaches the camera because the owner bound perspective to mouse 5 (not a regression).
+
+## 2026-10-06/07 — Test rounds; R01 results; pickup root cause
+- Owner asked for a formal test loop → `docs/testing/` (README: round files `R<nn>-topic.md`, cases with
+  Result/Notes, Questions; Claude adds `## Outcome`). R01 = crouch/slide/skin + 3b re-check.
+- R01: slide, crouch-walk, skin, signs pass. Failures fixed:
+  - Cliff edges: PlayerEdgeMixin counts only walkable triangles (TriCollider.walkableGroundAt).
+  - Mobs don't wander: PathNavigation.isStableDestination wants a solid block below → WanderMixin
+    (supportsFromBelow), GoalSolidMixin (GoalUtils.isSolid by PathTypeMixin's rule, for LandRandomPos).
+  - Item pickup: server-side ServerPlayer had no Satisfactory ground (EntityCollideMixin was client-only,
+    BlockCollisionsMixin skips voxels for players) → in aiStep it fell to terminal velocity (~4 blocks per
+    tick) before tickPlayer snapped it back to firstGood; Player.aiStep's touch box was 4 blocks under the
+    items. Found with temporary server logging (removed). SatisCollider moved to main (world/), applied to
+    any smooth-collider Player by PlayerCollideMixin (replaces client EntityCollideMixin). Fake host:
+    0/5 → 5/5 diamonds; item at feet picked up immediately; server y stays 120.
+  - Lighting (ini only, no rebuild): BlockAlbedo 0.45, BlockAmbient 0.3, BlockGlow 0.5,
+    BlockLightBrightness 1.2. HostConfig defaults to follow once the owner settles values.
+- Incident: a fake-host run went ahead while Satisfactory was running (the check printed but didn't
+  gate); the test client linked to the live game and the fake host at once (alternating teleports) and the
+  fake reset the live mapping header. Owner told. fake_satisfactory.py now refuses if the mapping exists;
+  test commands gate on tasklist.
+- Fake host: SATISCRAFTORY_PICKUP=1 (diamonds on the path + emerald at feet, /clear counts in MC's log
+  [CHAT]), SATISCRAFTORY_PICKUP_STONE=1 (stone floor under the path, for comparison).
+- R02 written: edges, pickup, lighting tuning, wandering, optional leftovers.
+
 ## Next: Phase 0 (toolchain + link)
 - Owner: link Epic↔GitHub and accept the UE org invite; Audiokinetic account for the Wwise Launcher.
 - Install: VS 2022 MSVC v14.38 + .NET 4.8.1 SDK components, Wwise (confirm version), CSS UE editor, SML dev.

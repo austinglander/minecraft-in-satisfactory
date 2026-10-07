@@ -42,6 +42,8 @@ namespace satiscraftory
 		double NextStatusLog = 0.0;
 		proto::Vec3d LastPlayerMc{ 0, 0, 0 };
 		bool bWasPuppeting = false;
+		bool bHidHud = false;
+		FVector SteveFeet = FVector::ZeroVector;
 		// Minecraft look angles (degrees), integrated from the mouse on this side.
 		float LookYaw = 0.0f;
 		float LookPitch = 0.0f;

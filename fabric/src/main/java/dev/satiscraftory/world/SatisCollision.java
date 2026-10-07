@@ -27,6 +27,12 @@ public final class SatisCollision {
 
 	private static final ConcurrentHashMap<Long, VoxelShape> SHAPES = new ConcurrentHashMap<>();
 	private static final ConcurrentHashMap<Long, SatisTri[]> TRIS = new ConcurrentHashMap<>();
+	// Per block: sub-voxel count (bits 0-9), any in the lower half (bit 10), any in the upper half (bit 11),
+	// highest occupied of the 8 voxel layers (bits 12-14). As SkyCraft.
+	private static final ConcurrentHashMap<Long, Integer> FILL = new ConcurrentHashMap<>();
+	private static final int FILL_LOWER = 1 << 10;
+	private static final int FILL_UPPER = 1 << 11;
+	private static final int FILL_TOP_SHIFT = 12;
 	private static volatile java.util.function.Predicate<net.minecraft.world.entity.Entity> smoothCollider = e -> false;
 	private static final Set<Long> KNOWN_REGIONS = ConcurrentHashMap.newKeySet();
 	private static volatile int epoch = -1;
@@ -90,6 +96,44 @@ public final class SatisCollision {
 			}
 		}
 		return false;
+	}
+
+	/** Fraction (0..1) of this block's volume that is Satisfactory geometry. */
+	public static float solidFraction(BlockPos pos) {
+		Integer fill = FILL.isEmpty() ? null : FILL.get(pos.asLong());
+		return fill == null ? 0.0F : (fill & 0x3FF) / 512.0F;
+	}
+
+	/** True if any Satisfactory geometry is in this cell. */
+	public static boolean hasGeometry(BlockPos pos) {
+		return !FILL.isEmpty() && FILL.containsKey(pos.asLong());
+	}
+
+	/**
+	 * How high (0..1) Satisfactory geometry reaches in this cell: the top of its highest part. Terrain
+	 * arrives as a thin surface, so what lies below that surface counts as ground too.
+	 */
+	public static float groundTop(BlockPos pos) {
+		Integer fill = FILL.isEmpty() ? null : FILL.get(pos.asLong());
+		return fill == null ? 0.0F : (((fill >> FILL_TOP_SHIFT) & 7) + 1) / 8.0F;
+	}
+
+	/** True if Satisfactory ground holds up whatever is in this cell (geometry in its lower half or the top of the cell below). */
+	public static boolean supportsFromBelow(BlockPos pos) {
+		if (FILL.isEmpty()) {
+			return false;
+		}
+		Integer here = FILL.get(pos.asLong());
+		if (here != null && (here & FILL_LOWER) != 0) {
+			return true;
+		}
+		Integer below = FILL.get(BlockPos.asLong(pos.getX(), pos.getY() - 1, pos.getZ()));
+		return below != null && (below & FILL_UPPER) != 0;
+	}
+
+	/** Satisfactory is describing its world around the player (false in a plain Minecraft world). */
+	public static boolean active() {
+		return !KNOWN_REGIONS.isEmpty();
 	}
 
 	public static int blockCount() {
@@ -187,6 +231,7 @@ public final class SatisCollision {
 
 	private static void clear(int newEpoch) {
 		SHAPES.clear();
+		FILL.clear();
 		TRIS.clear();
 		KNOWN_REGIONS.clear();
 		epoch = newEpoch;
@@ -209,6 +254,7 @@ public final class SatisCollision {
 
 		// Build the new shapes first so readers never see a half-empty region.
 		java.util.HashMap<Long, VoxelShape> fresh = new java.util.HashMap<>(count * 2);
+		java.util.HashMap<Long, Integer> freshFill = new java.util.HashMap<>(count * 2);
 		long e = p + COL_REGION_HEADER_BYTES;
 		for (int i = 0; i < count; i++, e += COL_BLOCK_BYTES) {
 			int x = s.get(JAVA_INT, e);
@@ -216,7 +262,9 @@ public final class SatisCollision {
 			int z = s.get(JAVA_INT, e + 8);
 			VoxelShape shape = buildShape(s, e + 16);
 			if (shape != null) {
-				fresh.put(BlockPos.asLong(x, y, z), shape);
+				long key = BlockPos.asLong(x, y, z);
+				fresh.put(key, shape);
+				freshFill.put(key, fillInfo(s, e + 16));
 			}
 		}
 
@@ -227,8 +275,10 @@ public final class SatisCollision {
 					VoxelShape shape = fresh.get(key);
 					if (shape != null) {
 						SHAPES.put(key, shape);
+						FILL.put(key, freshFill.get(key));
 					} else {
 						SHAPES.remove(key);
+						FILL.remove(key);
 					}
 				}
 			}
@@ -269,6 +319,21 @@ public final class SatisCollision {
 		}
 		long region = regionKey(Math.floorDiv(minX, REGION_SIZE), Math.floorDiv(minY, REGION_SIZE), Math.floorDiv(minZ, REGION_SIZE));
 		TRIS.put(region, java.util.Arrays.copyOf(tris, kept));
+	}
+
+	private static int fillInfo(MemorySegment s, long bitsOff) {
+		int count = 0;
+		int info = 0;
+		int top = 0;
+		for (int y = 0; y < 8; y++) {
+			long layer = s.get(JAVA_LONG, bitsOff + y * 8L);
+			count += Long.bitCount(layer);
+			if (layer != 0) {
+				info |= y < 4 ? FILL_LOWER : FILL_UPPER;
+				top = y;
+			}
+		}
+		return info | count | top << FILL_TOP_SHIFT;
 	}
 
 	private static @Nullable VoxelShape buildShape(MemorySegment s, long bitsOff) {

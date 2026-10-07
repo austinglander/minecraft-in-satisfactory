@@ -24,6 +24,25 @@ public final class SatisCraftory implements ModInitializer {
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> applyPlayerTuning(handler.getPlayer()));
 		ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> applyPlayerTuning(newPlayer));
 		ServerTickEvents.START_SERVER_TICK.register(server -> server.getPlayerList().getPlayers().forEach(SprintBoost::update));
+		ServerTickEvents.END_SERVER_TICK.register(SatisCraftory::holdNoon);
+	}
+
+	/**
+	 * Satisfactory owns day, night and weather; Minecraft's world stays at a clear noon so its own light
+	 * (on the hand and held item it draws) never darkens on its own, even after /time or /weather.
+	 */
+	private static void holdNoon(MinecraftServer server) {
+		if (server.getTickCount() % 20 != 0) {
+			return;
+		}
+		var level = server.overworld();
+		var quiet = server.createCommandSourceStack().withSuppressedOutput();
+		if (Math.floorMod(level.getDefaultClockTime(), 24000L) != 6000L) {
+			server.getCommands().performPrefixedCommand(quiet, "time set noon");
+		}
+		if (level.isRaining() || level.isThundering()) {
+			server.getCommands().performPrefixedCommand(quiet, "weather clear");
+		}
 	}
 
 	/** Satisfactory's world is taller than Minecraft's: 2 m foundations need a higher jump (D11). */

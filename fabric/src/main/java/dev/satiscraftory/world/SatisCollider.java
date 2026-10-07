@@ -1,21 +1,23 @@
-package dev.satiscraftory.client;
+package dev.satiscraftory.world;
 
-import dev.satiscraftory.world.SatisCollision;
-import dev.satiscraftory.world.SatisTri;
-import dev.satiscraftory.world.TriCollider;
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-/** Feeds the local player's movement through {@link TriCollider} against nearby Satisfactory triangles (as SkyCraft). */
+/**
+ * Feeds a player's movement through {@link TriCollider} against nearby Satisfactory triangles (as SkyCraft):
+ * the local player on the client, and the same player on the integrated server, which also moves it
+ * every tick (gravity in aiStep). Without ground there, the server's copy fell ~4 blocks during each tick
+ * before being put back, so item pickup (checked mid-tick) and fall damage went wrong.
+ */
 public final class SatisCollider {
 	private SatisCollider() {
 	}
 
-	public static Vec3 collide(LocalPlayer player, Vec3 move) {
+	public static Vec3 collide(Player player, Vec3 move) {
 		AABB box = player.getBoundingBox();
 		double step = player.maxUpStep();
 		List<SatisTri> tris = new ArrayList<>();

@@ -8,6 +8,7 @@
 #include "FGCharacterPlayer.h"
 #include "InputBridge.h"
 #include "Link.h"
+#include "Overlay.h"
 #include "PioneerPuppet.h"
 
 DEFINE_LOG_CATEGORY(LogSatisCraftory);
@@ -49,6 +50,7 @@ void FSatisCraftoryModule::ShutdownModule()
 	if (InputProcessor.IsValid() && FSlateApplication::IsInitialized()) {
 		FSlateApplication::Get().UnregisterInputPreProcessor(InputProcessor);
 	}
+	satiscraftory::FOverlay::Get().Shutdown();
 	satiscraftory::FCollision::Get().Stop();
 	satiscraftory::FLink::Get().Destroy();
 }

@@ -99,6 +99,11 @@ namespace satiscraftory
 		GInputLookDx = GInputLookDy = 0.0f;
 	}
 
+	FIntPoint FInputBridge::Cursor()
+	{
+		return FIntPoint(GInputCursorX.load(), GInputCursorY.load());
+	}
+
 	bool FInputBridge::Key(const FKeyEvent& InKeyEvent, bool bDown)
 	{
 		const uint32 Vk = InKeyEvent.GetKeyCode() & 0xFF;

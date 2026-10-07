@@ -1,6 +1,8 @@
 #include "PioneerPuppet.h"
 
 #include "FGCharacterPlayer.h"
+#include "FGHUD.h"
+#include "UI/FGGameUI.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Components/CapsuleComponent.h"
@@ -10,7 +12,11 @@
 #include "CameraDriver.h"
 #include "Collision.h"
 #include "InputBridge.h"
+#include "HostConfig.h"
 #include "Link.h"
+#include "McBlocks.h"
+#include "McRender.h"
+#include "Overlay.h"
 #include "SatisCraftory.h"
 
 namespace satiscraftory
@@ -29,6 +35,23 @@ namespace satiscraftory
 		bool SatisfactoryUiOpen(const APlayerController* Controller)
 		{
 			return Controller && (Controller->ShouldShowMouseCursor() || Controller->IsPaused());
+		}
+
+		// D7: in Minecraft mode Satisfactory's crosshair and the pioneer's own HUD (health, equipment)
+		// give way to Minecraft's; the compass and notifications stay. Applied every frame because the
+		// game updates its crosshair itself.
+		void ShowSatisfactoryPlayerHud(APlayerController* Controller, bool bShow)
+		{
+			AFGHUD* Hud = Controller ? Cast<AFGHUD>(Controller->GetHUD()) : nullptr;
+			if (!Hud) {
+				return;
+			}
+			if (Hud->GetShowCrosshair() != bShow) {
+				Hud->SetShowCrossHair(bShow);
+			}
+			if (UFGGameUI* GameUi = Hud->GetGameUI()) {
+				GameUi->SetPawnHUDVisibility(bShow ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+			}
 		}
 	}
 
@@ -66,6 +89,8 @@ namespace satiscraftory
 			LastMcPid = McPid;
 			++TeleportSeq;
 			FCameraDriver::Get().ResetHistory();
+			Link.ResetOverlay();
+			FMcRender::Get().Reset();
 			if (McPid) {
 				UE_LOG(LogSatisCraftory, Log, TEXT("Minecraft connected (pid %u)"), McPid);
 				FCollision::Get().Reset();
@@ -149,13 +174,31 @@ namespace satiscraftory
 			if (Controller) {
 				Controller->SetControlRotation(FRotator(proto::McPitchToUe(LookPitch), proto::McYawToUe(LookYaw), 0.0));
 			}
-			FCameraDriver::Get().Apply(Controller, Pioneer, Pose, LookYaw, LookPitch, Mc.fovDeg);
+			FCameraDriver::Get().Apply(Controller, Pioneer, Pose, LookYaw, LookPitch, Mc.fovDeg, Mc.cameraMode, Mc.cameraDistance);
+			SteveFeet = FVector(Ue.x, Ue.y, Ue.z);
 			State.posX = Pose.FeetX;
 			State.posY = Pose.FeetY;
 			State.posZ = Pose.FeetZ;
 		} else if (!bMcMode) {
 			FCameraDriver::Get().Release(Controller, Pioneer);
 		}
+		if (bPuppeting) {
+			ShowSatisfactoryPlayerHud(Controller, false);
+		} else if (bHidHud) {
+			ShowSatisfactoryPlayerHud(Controller, true);
+		}
+		bHidHud = bPuppeting;
+
+		// Steve, in Minecraft's third person (F5).
+		FMcRender::Get().Drain();
+		FMcRender::Get().UpdateAvatar(World, SteveFeet, bPuppeting && Mc.cameraMode != 0);
+		// Minecraft's blocks are part of the world (shown in either mode); the outline and cracks only
+		// while playing as Steve.
+		FMcBlocks::Get().Tick(World, FVector(LastPlayerMc.x, LastPlayerMc.y, LastPlayerMc.z), bPuppeting && !bUiOpen);
+		FMcRender::Get().UpdateScene(World);
+
+		// Minecraft's hand, HUD and screens over Satisfactory's view (Phase 2).
+		FOverlay::Get().Tick(bPuppeting && !bUiOpen, bMcScreen);
 		if (bPuppeting != bWasPuppeting) {
 			bWasPuppeting = bPuppeting;
 			UE_LOG(LogSatisCraftory, Log, TEXT("puppet %s"), bPuppeting ? TEXT("on (Minecraft drives the pioneer)") : TEXT("off"));
@@ -188,6 +231,10 @@ namespace satiscraftory
 		const FRotator View = Pioneer->GetControlRotation();
 		LookYaw = proto::UeYawToMc(View.Yaw);
 		LookPitch = FMath::Clamp(proto::UePitchToMc(FRotator::NormalizeAxis(View.Pitch)), -90.0f, 90.0f);
+		// Tunables can change between sessions of Minecraft mode (SatisCraftory.ini).
+		const FHostConfig Config = FHostConfig::Load();
+		FMcRender::Get().SetLighting(Config.Albedo, Config.Ambient, Config.BlockAlbedo, Config.BlockAmbient, Config.BlockGlow);
+		FMcBlocks::Get().SetLightBrightness(Config.BlockLightBrightness);
 		// The pioneer stays in the world (creature aggro, hazards, triggers) but stops moving itself.
 		Pioneer->GetCharacterMovement()->DisableMovement();
 		UE_LOG(LogSatisCraftory, Log, TEXT("Minecraft mode ON"));

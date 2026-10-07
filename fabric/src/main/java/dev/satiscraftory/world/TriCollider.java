@@ -268,6 +268,12 @@ public final class TriCollider {
 		return new double[] { bx, bz };
 	}
 
+	/** Highest walkable surface (not too steep to stand on) at or below {@code maxAbove} over (x, y, z), or NaN. */
+	public static double walkableGroundAt(List<SatisTri> tris, double x, double y, double z, double maxAbove) {
+		double f = floor(tris, x, y, z, true, maxAbove);
+		return f == Double.NEGATIVE_INFINITY ? Double.NaN : f;
+	}
+
 	/** Highest surface at or below {@code maxAbove} over the feet at (x, y, z), or NaN. */
 	public static double groundAt(List<SatisTri> tris, double x, double y, double z, double maxAbove) {
 		double f = floor(tris, x, y, z, false, maxAbove);

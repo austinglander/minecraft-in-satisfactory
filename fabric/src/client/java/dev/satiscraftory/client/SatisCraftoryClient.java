@@ -9,11 +9,14 @@ public final class SatisCraftoryClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		SatisLink.announceRunning();
 		ClientTickEvents.END_CLIENT_TICK.register(SatisClient::clientTick);
+		ClientTickEvents.END_CLIENT_TICK.register(SkinOverride::tick);
 		ClientTickEvents.START_CLIENT_TICK.register(minecraft -> {
 			if (minecraft.player != null) {
 				dev.satiscraftory.SprintBoost.update(minecraft.player);
 			}
 		});
+		ClientTickEvents.START_CLIENT_TICK.register(Slide::beforeTick);
+		ClientTickEvents.END_CLIENT_TICK.register(Slide::afterTick);
 		// Players (client-side movement and the integrated server's re-check of it) use the smooth
 		// triangle collider, never Satisfactory's voxels; otherwise the server sees the smooth position
 		// dip into a voxel and teleports the player back every few ticks (as SkyCraft).

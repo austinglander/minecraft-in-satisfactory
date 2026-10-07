@@ -3,13 +3,26 @@
   "package": "dev.satiscraftory.client.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
-    "EntityCollideMixin",
+    "AbstractClientPlayerMixin",
+    "CameraZoomMixin",
+    "ClientLevelAccessor",
     "FramerateLimitTrackerMixin",
     "InputConstantsMixin",
+    "LevelExtractorMixin",
+    "LevelRendererMixin",
     "MinecraftMixin",
+    "RenderSetupAccessor",
+    "RenderTypeAccessor",
     "ScreenMixin",
+    "SpriteContentsAccessor",
+    "TextureAtlasAccessor",
+    "TextureBindingAccessor",
+    "TextureManagerAccessor",
+    "WaitingForPlayerChunkMixin",
     "WindowMixin",
     "WorldOpenFlowsMixin"
   ],
-  "injectors": { "defaultRequire": 1 }
+  "injectors": {
+    "defaultRequire": 1
+  }
 }

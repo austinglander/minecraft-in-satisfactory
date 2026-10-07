@@ -35,11 +35,27 @@ namespace satiscraftory
 		// Collision ring (producer side, one thread only). Returns false if the ring is full.
 		bool WriteCollision(proto::ColType Type, const void* Payload, uint32 Bytes);
 
+		// World entities + block outline (seqlock read). Returns false on a torn read or no link.
+		bool ReadWorldEntities(proto::WorldEntities& Out) const;
+
+		// Render ring (consumer, game thread): calls Fn(type, payload, bytes) for each pending message,
+		// up to about MaxBytes of payload. The payload points into shared memory (valid during Fn).
+		void DrainRender(TFunctionRef<void(uint32, const uint8*, uint32)> Fn, uint64 MaxBytes);
+
+		// Overlay triple buffer (consumer side). If a newer frame is available, swaps it into the front
+		// slot and returns true. FrontPixels/FrontHeader describe the current front slot.
+		bool AcquireOverlayFrame();
+		// Minecraft (re)connected: its writer starts at slot 1, so restart the swap from scratch.
+		void ResetOverlay();
+		[[nodiscard]] const uint8* FrontPixels() const;
+		[[nodiscard]] const proto::OverlaySlotHdr* FrontHeader() const;
+
 	private:
 		template <class T>
 		T* At(uint64 Off) const { return reinterpret_cast<T*>(Base + Off); }
 
 		void* Mapping = nullptr;
 		uint8* Base = nullptr;
+		uint32 OverlayFront = 2;
 	};
 }

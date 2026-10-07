@@ -21,3 +21,4 @@ DerivedDataCache/
 # Minecraft dev client data (logs, options, worlds)
 /fabric/run/
 /fabric/bin/
+/docs/testing/shots/

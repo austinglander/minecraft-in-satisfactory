@@ -251,6 +251,9 @@ namespace satiscraftory
 			if (!Component || Component->IsSimulatingPhysics()) {
 				continue;  // loose physics objects move; they're not world geometry
 			}
+			if (Component->GetOwner() && Component->GetOwner()->Tags.Contains(TEXT("SatisCraftory"))) {
+				continue;  // Minecraft's own blocks (their Satisfactory collision): Minecraft has them already
+			}
 			if (Cast<APawn>(Component->GetOwner())) {
 				continue;  // creatures and vehicles' drivers become Minecraft entities, not walls (Phase 4)
 			}
