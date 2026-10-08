@@ -34,14 +34,14 @@ walking, skating, and with the inventory open.
 **Expected:** close to Satisfactory's own frame rate (it was 33 fps before). A screenshot of Satisfactory's FPS
 (if you have it shown) next to the launcher's number would help.
 
-Result:
+Result: PASS
 Notes:
 
 ### R05.3 Minecraft UI responsiveness
 Open the inventory, chat, the pause menu (O); move items around.
 **Expected:** noticeably less lag than before.
 
-Result:
+Result: PASS
 Notes:
 
 ### R05.4 Steve's smoothness
@@ -50,7 +50,7 @@ F5 (mouse 5) while walking and running, then skate (third person is automatic).
 vibrating when you move (owner report after R05 was written: Steve vibrated with any movement while skating; the
 skate camera and Steve were placed on different clocks; the camera is now locked to Steve, protocol v9).
 
-Result:
+Result: PASS
 Notes:
 
 ### R05.5 Closing
@@ -62,14 +62,14 @@ Try each:
 3. Start again; press **M** in the launcher window. **Expected:** Minecraft restarts and links again; Satisfactory
    keeps running (F8 out first).
 
-Result:
+Result: PASS
 Notes:
 
 ### R05.6 Everything else still works
 Overlay, hand and HUD, blocks, skating (camera, tricks), Survival skating (R04.10).
 **Expected:** as in R04.
 
-Result:
+Result: pass
 Notes:
 
 ---
@@ -83,3 +83,20 @@ Answer:
 
 ## Anything else
 
+
+## Outcome
+
+Written by Claude, 2026-10-08.
+
+- **All passed:** launcher (start, Q, M, closing via Satisfactory), Minecraft frame rate, UI responsiveness, Steve's
+  smoothness, everything else. Q1 unanswered → launcher kept as it is.
+- **Found during R05 and fixed before it closed:** Steve vibrating while skating (camera and Steve on different
+  clocks; camera locked to Steve, protocol v9), then the world jittering while skating (tick positions published
+  before skate mode moved the player).
+- **From the session log** (R04 wasn't filled in; R05.6 covered it): 12 rides, no skate errors; tricks seen: ollies,
+  nollies, kickflip, heelflips, late flips/shuvit, underflip, nose manual, boneless, **nose grab**; one ride ended
+  by F8 (R04.8 works). But **54 "moved wrongly"** remained, all in Survival right after skating, while walking: the
+  server's re-check of normal moves also disagreed now and then. Fixed: while linked to Satisfactory, the
+  integrated server takes the client's move packets as made (PlayerMoveTrustMixin, replacing SkateMoveMixin);
+  the server's own moves still collide. Fake host: pickup 5/5, Survival skating 0 warnings.
+- **Not yet confirmed** from R04: Minecraft blocks under the board (R04.6), bails (R04.7). Carried to R06.

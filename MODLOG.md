@@ -381,6 +381,14 @@ Journal for the project (paths, versions, findings, failures, next steps).
 - Fix: SkateMode.tick registered before SatisClient.clientTick. Fake host: per-tick step 0.2/0.35/0.42 m
   (4/7/8.5 m/s) instead of 0. Minecraft side only.
 
+## 2026-10-08 — R05 results; server trusts linked player moves
+- R05: all pass. R04 left blank; the owner's log covers it (12 rides, 0 skate errors, many tricks incl. a grab,
+  F8 mid-ride OK) except blocks under the board and bails (→ R06).
+- 54 "moved wrongly" remained, all in ~5 s of Survival walking after skating. PlayerMoveTrustMixin replaces
+  SkateMoveMixin: ServerPlayer MoverType.PLAYER moves are taken as-is while linked (or skating). Fall damage is
+  checked separately (doCheckFallDamage), and the server's SELF moves (aiStep, pickup) still collide.
+  Fake host: pickup 5/5 + emerald, Survival skate 0 warnings.
+
 ## Next: Phase 0 (toolchain + link)
 - Owner: link Epic↔GitHub and accept the UE org invite; Audiokinetic account for the Wwise Launcher.
 - Install: VS 2022 MSVC v14.38 + .NET 4.8.1 SDK components, Wwise (confirm version), CSS UE editor, SML dev.
