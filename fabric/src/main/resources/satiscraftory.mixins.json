@@ -17,6 +17,8 @@
     "ProjectileMixin",
     "ProjectileUtilMixin",
     "SignSupportMixin",
+    "SkateFallMixin",
+    "SkateMoveMixin",
     "WallSignSupportMixin",
     "WanderMixin"
   ],

@@ -3,7 +3,6 @@ package dev.satiscraftory.mixin;
 import dev.satiscraftory.SlideState;
 import dev.satiscraftory.world.SatisCollision;
 import dev.satiscraftory.world.SatisTri;
-import dev.satiscraftory.world.TriCollider;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.world.entity.MoverType;
@@ -16,10 +15,12 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Crouching stops at edges of Satisfactory ground too. Minecraft finds edges by looking for block
- * collision under the player, but the player collides with Satisfactory's exact triangles (not its
- * voxels), so every direction looked like a drop and crouching froze the player there. The fall test
- * also looks for walkable triangles under the moved feet. A slide (SlideState) goes off edges like Satisfactory's.
+ * Crouching on Satisfactory ground. Minecraft finds edges by looking for block collision under the
+ * player, but the player collides with Satisfactory's exact triangles (not its voxels), so every
+ * direction looked like a drop and crouching froze the player there. Near Satisfactory geometry nothing
+ * counts as a drop: crouch doesn't stop at its edges (owner's call in R02.1; finding real edges on
+ * triangle ground was too unreliable, revisit later, DESIGN §14b). Minecraft blocks keep vanilla
+ * edge-stopping. A slide (SlideState) goes off any edge, like Satisfactory's.
  */
 @Mixin(Player.class)
 public abstract class PlayerEdgeMixin {
@@ -38,21 +39,10 @@ public abstract class PlayerEdgeMixin {
 			return;
 		}
 		AABB bb = self.getBoundingBox();
-		double minX = bb.minX + dx, maxX = bb.maxX + dx, minZ = bb.minZ + dz, maxZ = bb.maxZ + dz;
 		List<SatisTri> tris = new ArrayList<>();
-		SatisCollision.trianglesNear(new AABB(minX, bb.minY - maxFall - 0.1, minZ, maxX, bb.minY + 0.1, maxZ), tris);
-		if (tris.isEmpty()) {
-			return;
-		}
-		double lowest = bb.minY - maxFall - 1.0E-5;
-		double[][] feet = { { (minX + maxX) / 2, (minZ + maxZ) / 2 }, { minX, minZ }, { maxX, minZ }, { minX, maxZ }, { maxX, maxZ } };
-		for (double[] p : feet) {
-			// Only ground you could stand on: a cliff face just past the rim is a drop, not a slope to creep down.
-			double g = TriCollider.walkableGroundAt(tris, p[0], bb.minY, p[1], 1.0E-3);
-			if (!Double.isNaN(g) && g >= lowest) {
-				cir.setReturnValue(false); // ground within reach: not a drop
-				return;
-			}
+		SatisCollision.trianglesNear(new AABB(bb.minX + dx - 0.5, bb.minY - maxFall - 0.5, bb.minZ + dz - 0.5, bb.maxX + dx + 0.5, bb.minY + 0.1, bb.maxZ + dz + 0.5), tris);
+		if (!tris.isEmpty()) {
+			cir.setReturnValue(false);
 		}
 	}
 }

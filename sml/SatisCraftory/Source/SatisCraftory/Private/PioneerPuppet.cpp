@@ -123,7 +123,16 @@ namespace satiscraftory
 
 		// Mouse look with Minecraft's own formula, integrated here so the camera has no added latency
 		// (Minecraft takes its look angles from us, as SkyCraft does).
-		if (bMcMode) {
+		// Skate 3 mode: the mouse goes to Minecraft raw, and the look follows the skate camera (so
+		// stepping off the board keeps the view where it was).
+		const bool bSkating = bMcMode && bHaveMc && Mc.cameraMode == proto::kCameraSkate;
+		FInputBridge::SetRawMouse(bSkating && !bMcScreen && !bUiOpen);
+		if (bSkating) {
+			float Dx = 0.0f, Dy = 0.0f;
+			FInputBridge::ConsumeLook(Dx, Dy);
+			LookYaw = Mc.camYaw;
+			LookPitch = FMath::Clamp(Mc.camPitch, -90.0f, 90.0f);
+		} else if (bMcMode) {
 			float Dx = 0.0f, Dy = 0.0f;
 			FInputBridge::ConsumeLook(Dx, Dy);
 			if (!bMcScreen && !bUiOpen) {
@@ -174,6 +183,7 @@ namespace satiscraftory
 			if (Controller) {
 				Controller->SetControlRotation(FRotator(proto::McPitchToUe(LookPitch), proto::McYawToUe(LookYaw), 0.0));
 			}
+			FCameraDriver::Get().SetSkateCamera(Mc.camX, Mc.camY, Mc.camZ, Mc.camYaw, Mc.camPitch);
 			FCameraDriver::Get().Apply(Controller, Pioneer, Pose, LookYaw, LookPitch, Mc.fovDeg, Mc.cameraMode, Mc.cameraDistance);
 			SteveFeet = FVector(Ue.x, Ue.y, Ue.z);
 			State.posX = Pose.FeetX;

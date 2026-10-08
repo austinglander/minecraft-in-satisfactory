@@ -1,0 +1,28 @@
+# SatisCraftory's Skate 3 mode: the skate simulation (SkateGM's skate-host, from the
+# skate-3-rust-engine via the IW4L mashup, Apache-2.0) behind a small C interface that the
+# Minecraft mod calls through Java's foreign function API. Reads the owner's own converted
+# Skate 3 data at run time; nothing from the game is in this repo.
+#
+# Build (nightly gates through SkateGM's rustc wrapper, see build.sh):
+#   ./build.sh
+[package]
+name = "satis-skate"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "satis_skate"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "skate-probe"
+path = "src/bin/skate-probe.rs"
+
+[dependencies]
+skate-host = { path = "../SkateGM/engine/crates/skate-host" }
+
+[profile.release]
+opt-level = 3
+debug = 1
+panic = "unwind"

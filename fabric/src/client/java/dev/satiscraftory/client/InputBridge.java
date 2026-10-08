@@ -41,6 +41,7 @@ public final class InputBridge {
 				minecraft.mouseHandler.onButton(handle, new MouseButtonInfo(code, modifiers), a != 0 ? 1 : 0);
 			}
 			case Proto.IN_SCROLL -> minecraft.mouseHandler.onScroll(handle, 0.0, a / 120.0);
+			case Proto.IN_MOUSE_MOVE -> dev.satiscraftory.client.skate.SkateMode.mouse(a, b); // raw, while skating (v8)
 			case Proto.IN_CURSOR -> {
 				double dx = a - cursorX;
 				double dy = b - cursorY;

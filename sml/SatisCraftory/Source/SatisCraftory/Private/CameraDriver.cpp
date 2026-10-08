@@ -217,7 +217,13 @@ namespace satiscraftory
 			const FVector Forward = FRotator(proto::McPitchToUe(LookPitch), proto::McYawToUe(CamYaw), 0.0).Vector();
 			Eye -= Forward * (Zoom * proto::kUnitsPerBlock);
 		}
-		const FRotator Rotation(proto::McPitchToUe(LookPitch + BobPitchDeg), proto::McYawToUe(CamYaw), 0.0);
+		FRotator Rotation(proto::McPitchToUe(LookPitch + BobPitchDeg), proto::McYawToUe(CamYaw), 0.0);
+		if (CameraMode == proto::kCameraSkate) {
+			// Skate 3's own camera, as Minecraft computed it (SkateMode).
+			Eye = McToUeVec(SkateX, SkateY, SkateZ);
+			Rotation = FRotator(proto::McPitchToUe(SkatePitch), proto::McYawToUe(SkateYaw), 0.0);
+			Zoom = 0.0f;
+		}
 		Camera->SetActorLocationAndRotation(Eye, Rotation);
 
 		// Minecraft's FOV is vertical; Unreal's (by default) horizontal.

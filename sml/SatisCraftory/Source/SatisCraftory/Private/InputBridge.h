@@ -18,6 +18,9 @@ namespace satiscraftory
 		static void SetRouting(bool bRoute, bool bMcScreenOpen, int32 ViewportW, int32 ViewportH);
 		// Mouse-look movement since the last call (raw counts; +x right, +y down).
 		static void ConsumeLook(float& OutDx, float& OutDy);
+		// Skate 3 mode (v8): the mouse goes to Minecraft as raw movement (Flick-It tricks) instead of
+		// turning the look angles.
+		static void SetRawMouse(bool bRaw);
 		// Minecraft's cursor while one of its screens is open, in viewport pixels.
 		static FIntPoint Cursor();
 

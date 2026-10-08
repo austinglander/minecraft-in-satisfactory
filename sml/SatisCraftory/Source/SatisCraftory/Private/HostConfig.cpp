@@ -18,12 +18,12 @@ namespace satiscraftory
 			TEXT("; Albedo/Ambient: Steve and other entities. BlockAlbedo/BlockAmbient: Minecraft blocks.\r\n")
 			TEXT("Albedo=0.7\r\n")
 			TEXT("Ambient=0.35\r\n")
-			TEXT("BlockAlbedo=0.6\r\n")
-			TEXT("BlockAmbient=0\r\n")
+			TEXT("BlockAlbedo=0.45\r\n")
+			TEXT("BlockAmbient=0.3\r\n")
 			TEXT("; Light-emitting blocks: how much they glow on their own faces, and how bright the light\r\n")
 			TEXT("; they cast around them is (fades to zero at their range, like Minecraft light).\r\n")
-			TEXT("BlockGlow=1\r\n")
-			TEXT("BlockLightBrightness=2\r\n");
+			TEXT("BlockGlow=0.5\r\n")
+			TEXT("BlockLightBrightness=1.2\r\n");
 	}
 
 	FHostConfig FHostConfig::Load()
@@ -68,11 +68,11 @@ namespace satiscraftory
 		}
 		// An ini from before block lighting existed: add its keys so they're there to tune.
 		if (!bHasBlockKeys && IFileManager::Get().FileExists(*Path)) {
-			FFileHelper::SaveStringToFile(TEXT("; Minecraft blocks (lit by Satisfactory; keep BlockAmbient 0 or they glow at night)\r\nBlockAlbedo=0.6\r\nBlockAmbient=0\r\n"),
+			FFileHelper::SaveStringToFile(TEXT("; Minecraft blocks (lit by Satisfactory; too much BlockAmbient and they glow at night)\r\nBlockAlbedo=0.45\r\nBlockAmbient=0.3\r\n"),
 				*Path, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), FILEWRITE_Append);
 		}
 		if (!bHasLightKey && IFileManager::Get().FileExists(*Path)) {
-			FFileHelper::SaveStringToFile(TEXT("; Light-emitting blocks: glow on their own faces, and brightness of the light they cast\r\n; (BlockLightCandelas above is no longer used)\r\nBlockGlow=1\r\nBlockLightBrightness=2\r\n"),
+			FFileHelper::SaveStringToFile(TEXT("; Light-emitting blocks: glow on their own faces, and brightness of the light they cast\r\n; (BlockLightCandelas above is no longer used)\r\nBlockGlow=0.5\r\nBlockLightBrightness=1.2\r\n"),
 				*Path, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), FILEWRITE_Append);
 		}
 		return Config;

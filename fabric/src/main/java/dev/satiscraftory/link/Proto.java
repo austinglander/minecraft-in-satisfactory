@@ -8,7 +8,7 @@ public final class Proto {
 	}
 
 	public static final int MAGIC = 0x43544153; // "SATC"
-	public static final int VERSION = 7;
+	public static final int VERSION = 8;
 	public static final String MAPPING_NAME = System.getProperty("satiscraftory.link", "Local\\SatisCraftory_v1");
 	public static final double UNITS_PER_BLOCK = 100.0;
 
@@ -92,6 +92,11 @@ public final class Proto {
 	public static final long MS_TICK_MS = 0xB8;
 	public static final long MS_CAMERA_MODE = 0xC0;
 	public static final long MS_CAMERA_DISTANCE = 0xC4;
+	public static final long MS_CAM_X = 0xC8;
+	public static final long MS_CAM_YAW = 0xE0;
+	public static final long MS_CAM_PITCH = 0xE4;
+	/** McState.cameraMode: Skate 3's camera (v8). */
+	public static final int CAMERA_SKATE = 3;
 
 	public static final int MC_IN_WORLD = 1;
 	public static final int MC_SCREEN_OPEN = 1 << 1;

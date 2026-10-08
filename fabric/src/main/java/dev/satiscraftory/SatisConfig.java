@@ -26,6 +26,11 @@ public final class SatisConfig {
 		slideDecay=0.5
 		# How strongly slopes speed slides up going down (and slow them going up); 0 = slopes don't matter.
 		slideSlope=1.0
+		# Skate 3 mode (DESIGN.md §16): the skate library and your converted Skate 3 data (its assets folder).
+		skateLibrary=../../skate/target/release/satis_skate.dll
+		skateData=C:/SatisDev/skate3/assets
+		# How far a mouse movement pushes the virtual Flick-It stick (higher = smaller movements do tricks).
+		skateMouseSensitivity=1.0
 		""";
 
 	public static double jumpStrength = 0.60;
@@ -34,6 +39,9 @@ public final class SatisConfig {
 	public static double slideSpeed = 11.0;
 	public static double slideDecay = 0.5;
 	public static double slideSlope = 1.0;
+	public static String skateLibrary = "../../skate/target/release/satis_skate.dll";
+	public static String skateData = "C:/SatisDev/skate3/assets";
+	public static double skateMouseSensitivity = 1.0;
 	private static long loadedModified;
 
 	private SatisConfig() {
@@ -55,6 +63,13 @@ public final class SatisConfig {
 			// not there (yet): keep what we have
 		}
 		return false;
+	}
+
+	/** Appends settings to a file written before they existed, so they're there to change. */
+	private static void addMissing(Path file, Properties props, String key, String comment, String lines) throws IOException {
+		if (props.getProperty(key) == null) {
+			Files.writeString(file, comment + "\n" + lines + "\n", java.nio.file.StandardOpenOption.APPEND);
+		}
 	}
 
 	public static void load() {
@@ -83,6 +98,11 @@ public final class SatisConfig {
 			slideSpeed = Double.parseDouble(props.getProperty("slideSpeed", "11").trim());
 			slideDecay = Double.parseDouble(props.getProperty("slideDecay", "0.5").trim());
 			slideSlope = Double.parseDouble(props.getProperty("slideSlope", "1.0").trim());
+			addMissing(file, props, "skateLibrary", "# Skate 3 mode: the skate library, your converted Skate 3 data, Flick-It mouse sensitivity.",
+				"skateLibrary=../../skate/target/release/satis_skate.dll\nskateData=C:/SatisDev/skate3/assets\nskateMouseSensitivity=1.0");
+			skateLibrary = props.getProperty("skateLibrary", skateLibrary).trim();
+			skateData = props.getProperty("skateData", skateData).trim();
+			skateMouseSensitivity = Double.parseDouble(props.getProperty("skateMouseSensitivity", "1.0").trim());
 			loadedModified = Files.getLastModifiedTime(file).toMillis();
 		} catch (IOException | NumberFormatException e) {
 			SatisCraftory.LOG.warn("SatisCraftory: couldn't read {}; using defaults", file, e);

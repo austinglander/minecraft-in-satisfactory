@@ -262,7 +262,9 @@ Each phase ends in something you can play.
 | D9 | MC world per save | One MC world per Satisfactory session |
 | D11 | Jump height (2026-10-05) | MC `jump_strength` attribute 0.60 (~2.4 blocks; vanilla 0.42 = 1.25) so Steve clears 2 m foundations; step height stays vanilla 0.6. Config: `config/satiscraftory.properties` |
 | D12 | Sprint speed (2026-10-05) | While sprinting, an extra +50% movement-speed modifier on top of MC's +30% (sprint ~1.95x walk), closer to Satisfactory's sprint. Config `sprintBoost` |
-| D13 | Slide (2026-10-05, proposed; awaiting owner OK) | Crouch while running on the ground slides like Satisfactory: starts at max(current speed, 11 m/s), keeps 50% per second on flat, speeds up downhill / slows uphill, light steering; jump carries the speed, landing with crouch held keeps sliding (chain). Crouch while walking stays a normal sneak. Config `slideSpeed`, `slideDecay`, `slideSlope` |
+| D13 | Slide (2026-10-05; approved 2026-10-07 after R01/R02) | Crouch while running on the ground slides like Satisfactory: starts at max(current speed, 11 m/s), keeps 50% per second on flat, speeds up downhill / slows uphill, light steering; jump carries the speed, landing with crouch held keeps sliding (chain). Crouch while walking stays a normal sneak. Config `slideSpeed`, `slideDecay`, `slideSlope` |
+| D14 | Skate 3 mode (2026-10-07) | Next project; Phase 4 paused. Skate 3's simulation (SkateGM's skate-host, from SK8-ENGINE/skate-3-rust-engine) runs in the Minecraft client as a Rust library (Java FFM) and drives the MC player; entered with a Minecraft skateboard item. Needs the owner's Skate 3 (Xbox 360) data, converted locally. See §16 |
+| D15 | Skate controls: keyboard + mouse only (2026-10-07; approved in R03) | No gamepad. Mapping in §16.2 |
 | D10 | Repo layout | `docs/ protocol/ sml/ fabric/ tools/` at the repo root; the SkyCraft/universal-modder clones git-ignored (reference only) |
 
 ## 14b. Optimization backlog (noted 2026-10-05, deferred by owner)
@@ -273,6 +275,16 @@ Each phase ends in something you can play.
 | Steve's motion steps | Phase 2b test | Steve arrives at MC's frame rate (~45–50 fps, held back by the overlay copy) and is shown as-is. Blending poses on a delay was smoother but the owner found the delay worse (reverted) | Raise MC's frame rate (fix the overlay cost first), or a much shorter blend window |
 | Sign text isn't drawn | Phase 3b test | Text goes through Minecraft's font renderer (`submitText`), which the capture skips; glyphs live in GPU font textures, not readable like other textures | Capture font quads with a buffer source that maps font render types to the capture, and read glyph atlases back from the GPU (or rasterize the glyphs from the font's bitmap providers) |
 | Animated atlas sprites | Phase 2b | ~400 small atlas-region messages per second | Only send sprites that are on screen, or throttle to a few Hz |
+
+### Gameplay backlog (from test rounds)
+
+- Crouch edge-stopping on Satisfactory ground: removed in R02 (too unreliable); revisit with a better
+  edge finder (e.g. SkateGM-style lip probes).
+- Fall damage at Satisfactory's levels: use the pioneer's mFallDamageCurve (sent by the Satisfactory mod)
+  instead of Minecraft's (proposed 2026-10-07).
+- Undead burning: Minecraft is held at noon, so tie burning to Satisfactory's day/night and sky exposure.
+- Lighting defaults: bake the R02 ini values (BlockAlbedo 0.45, BlockAmbient 0.3, BlockGlow 0.5,
+  BlockLightBrightness 1.2) into HostConfig at the next Satisfactory rebuild.
 
 ## 15. Risks
 
@@ -285,3 +297,49 @@ Each phase ends in something you can play.
 | Terrain digging impractical in cooked UE | Scoped as a spike (D2), not a dependency |
 | Enhanced Input swallowing is incomplete | Slate preprocessor runs before Enhanced Input; mode toggle is the escape hatch |
 | Mixin targets shift | Pin MC 26.3 (same as SkyCraft) |
+
+## 16. Skate 3 mode (D14)
+
+### 16.1 Architecture
+- **Simulation:** `skate/` (crate `satis-skate`): SkateGM's `skate-host` (Bevy ECS without rendering) behind a C
+  interface (`sk_create`, `sk_activate`, `sk_step`, `sk_set_world`, pose with root, named bone matrices,
+  camera, state). Built with Rust 1.91.1 (MSVC) and SkateGM's nightly-gate rustc wrapper (`skate/build.sh`).
+  `skate-probe` runs it headless on a test world.
+- **Data:** the owner's Skate 3 ISO → SkateGM's exporter (`SkateGM/exporter/convert.py --xex <iso> --out
+  C:/SatisDev/skate3`) → animation banks, state graphs, input/physics settings, skater skeleton. Never committed.
+- **Why the Minecraft side:** Minecraft owns the player (position, collision, health D5, pickup, damage); it
+  already has Satisfactory's triangles plus its own blocks; Steve already reaches Satisfactory through the
+  avatar capture; Fabric builds in about a minute and tests with the fake host, while Satisfactory builds take 30–60 minutes.
+- **World:** Satisfactory triangles near the player (SatisCollision) + Minecraft blocks as triangles, rebuilt
+  as the player moves. Rails: lip finder (SkateGM `rails.rs`) on those triangles; later Satisfactory exports
+  conveyor belt / railway / pipe splines as rails (protocol + SML change).
+- **Player:** skate mode sets the MC player's position and velocity from the skater root every tick (like
+  the slide). Steve's parts are posed from the skater's bones; a Minecraft-style board model. The skate
+  camera drives MC's camera.
+
+### 16.2 Controls (D15, proposed)
+| Skate 3 pad | Keyboard / mouse |
+|---|---|
+| Left stick X: steer, lean | A / D |
+| Left stick Y (on foot only) | W / S |
+| A: push | W |
+| B: brake, powerslide | S |
+| Right stick: Flick-It tricks (ollie = back then forward) | Mouse movement as a spring-back virtual stick (sensitivity in config); arrow keys too |
+| Ollie shortcut | Space (a back-then-forward flick) |
+| LT / RT: grabs | Left / right mouse button |
+| Y: get off the board | F (leaves skate mode, board back to the inventory) |
+| Enter skate mode | Use (right-click) the skateboard item |
+
+### 16.3 Steps
+1. S0 (done 2026-10-07): skate-host builds; data converted from the ISO (6 s, 185 MB); `skate-probe` passes (push to
+   8.5 m/s, 0.9 m ollie, steering; heading 0 = +Z and steering match Minecraft; board bones in the skeleton).
+2. S1 (done, fake host): Java FFM binding (SkateNative); SkateMode drives the MC player; SkateWorld (Satisfactory
+   triangles + MC block boxes, rebuilt every 20 m).
+3. S2 (done, fake host; mouse flicks untested): skateboard item, KBM controls (mouse = host look deltas until S3),
+   enter/leave. Owner test: R03.
+4. S3 (done 2026-10-07, fake host + avatar plots): SkatePose (joint-position retarget, limbs fitted by yScale),
+   SkateboardLayer + 3D board item model, skate camera (protocol v8: McState cameraMode 3 + cam pos/yaw/pitch;
+   Satisfactory sends raw mouse kInMouseMove while skating), trick names on the action bar, simulation restart
+   after errors, degenerate triangles filtered. Owner test: R04.
+5. S4: rails from geometry (lip finder) on Satisfactory and Minecraft blocks.
+6. S5: belt/railway/pipe splines from Satisfactory as rails.

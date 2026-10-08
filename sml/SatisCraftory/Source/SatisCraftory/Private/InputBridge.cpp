@@ -52,6 +52,8 @@ namespace satiscraftory
 		std::atomic<int32> GInputCursorX{ 0 }, GInputCursorY{ 0 };
 		float GInputLookDx = 0.0f, GInputLookDy = 0.0f;
 		FCriticalSection GInputLookLock;
+		std::atomic<bool> GInputRawMouse{ false };
+		float GInputRawRestX = 0.0f, GInputRawRestY = 0.0f;  // sub-count remainders (Slate thread only)
 
 		void PushReleaseAll()
 		{
@@ -89,6 +91,11 @@ namespace satiscraftory
 			FScopeLock Lock(&GInputLookLock);
 			GInputLookDx = GInputLookDy = 0.0f;
 		}
+	}
+
+	void FInputBridge::SetRawMouse(bool bRaw)
+	{
+		GInputRawMouse = bRaw;
 	}
 
 	void FInputBridge::ConsumeLook(float& OutDx, float& OutDy)
@@ -168,6 +175,16 @@ namespace satiscraftory
 			GInputCursorX = X;
 			GInputCursorY = Y;
 			FLink::Get().PushInput(proto::kInCursor, 0, X, Y);
+		} else if (GInputRawMouse) {
+			// Whole counts to Minecraft; the remainder waits for the next event.
+			GInputRawRestX += float(Delta.X);
+			GInputRawRestY += float(Delta.Y);
+			const int32 Dx = FMath::TruncToInt(GInputRawRestX), Dy = FMath::TruncToInt(GInputRawRestY);
+			if (Dx != 0 || Dy != 0) {
+				GInputRawRestX -= float(Dx);
+				GInputRawRestY -= float(Dy);
+				FLink::Get().PushInput(proto::kInMouseMove, 0, Dx, Dy);
+			}
 		} else {
 			FScopeLock Lock(&GInputLookLock);
 			GInputLookDx += float(Delta.X);

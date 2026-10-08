@@ -20,6 +20,7 @@ public final class SatisCraftory implements ModInitializer {
 	@Override
 	public void onInitialize() {
 		SatisConfig.load();
+		dev.satiscraftory.skate.SkateItems.register();
 		ServerLifecycleEvents.SERVER_STARTED.register(SatisCraftory::configureServer);
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> applyPlayerTuning(handler.getPlayer()));
 		ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> applyPlayerTuning(newPlayer));

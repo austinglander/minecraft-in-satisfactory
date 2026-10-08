@@ -18,7 +18,7 @@
 namespace satiscraftory::proto
 {
 	inline constexpr std::uint32_t kMagic = 0x43544153;  // "SATC"
-	inline constexpr std::uint32_t kVersion = 7;
+	inline constexpr std::uint32_t kVersion = 8;
 	inline constexpr wchar_t       kMappingName[] = L"Local\\SatisCraftory_v1";
 
 	// 1 Minecraft block == 1 m == 100 Unreal units (DESIGN.md D1).
@@ -123,11 +123,16 @@ namespace satiscraftory::proto
 		float        tickMs;                 // milliseconds per tick (50 unless /tick rate changed)
 		std::uint32_t tickPad;
 
-		// Minecraft's camera (F5): 0 first person, 1 third person behind, 2 third person in front.
+		// Minecraft's camera (F5): 0 first person, 1 third person behind, 2 third person in front,
+		// 3 skate camera (Skate 3 mode, v8): Satisfactory shows the view at cam* (with fovDeg) and, while it
+		// is on, sends the raw mouse to Minecraft (kInMouseMove) instead of turning its own look angles.
 		std::uint32_t cameraMode;
 		float         cameraDistance;
+		double        camX, camY, camZ;     // skate camera position (MC coords, interpolated)
+		float         camYaw, camPitch;     // skate camera rotation (MC degrees)
 	};
-	static_assert(sizeof(McState) == 0xC8);
+	static_assert(sizeof(McState) == 0xE8);
+	inline constexpr std::uint32_t kCameraSkate = 3;  // McState::cameraMode: Skate 3's camera
 	static_assert(sizeof(McState) <= 0x100);
 
 	// ---- overlay triple buffer @0x300 (as SkyCraft) -------------------------------------------

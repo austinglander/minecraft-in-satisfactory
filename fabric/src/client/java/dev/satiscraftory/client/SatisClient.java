@@ -56,6 +56,11 @@ public final class SatisClient {
 		return linked;
 	}
 
+	/** Satisfactory is in game and in Minecraft mode: this player is the one being played. */
+	public static boolean driving() {
+		return linked && host.inGame() && host.mcMode();
+	}
+
 	/** True once Satisfactory has connected in this session. */
 	public static boolean tookOver() {
 		return tookOver;
@@ -116,7 +121,10 @@ public final class SatisClient {
 		}
 
 		// Look direction is driven by Satisfactory (zero-latency camera); MC uses it for everything else.
-		if (host.mcMode() && minecraft.gui.screen() == null) {
+		if (dev.satiscraftory.client.skate.SkateMode.active()) {
+			// Skating: the skater sets the facing; the look angles carry the mouse (Flick-It tricks).
+			dev.satiscraftory.client.skate.SkateMode.hostLook(host.yaw, host.pitch);
+		} else if (host.mcMode() && minecraft.gui.screen() == null) {
 			player.setYRot(host.yaw);
 			player.setXRot(host.pitch);
 			player.yRotO = host.yaw;
@@ -131,7 +139,7 @@ public final class SatisClient {
 	 */
 	private static void parkWhileNotDriving(Minecraft minecraft) {
 		LocalPlayer player = minecraft.player;
-		boolean driving = linked && host.inGame() && host.mcMode();
+		boolean driving = driving();
 		if (driving || !tookOver || player == null || holdPos != null) {
 			parkedPos = null;
 			return;
@@ -331,6 +339,17 @@ public final class SatisClient {
 			mc.fov = camera.getFov();
 			mc.cameraMode = minecraft.options.getCameraType().ordinal();
 			mc.cameraDistance = camera.isDetached() ? (float) camera.position().distanceTo(player.getEyePosition(partial)) : 0.0F;
+			dev.satiscraftory.client.skate.SkateMode.Camera skate = dev.satiscraftory.client.skate.SkateMode.camera(partial);
+			if (skate != null) {
+				// Skate 3's camera (v8): Satisfactory shows this view and sends us the raw mouse.
+				mc.cameraMode = Proto.CAMERA_SKATE;
+				mc.camX = skate.x();
+				mc.camY = skate.y();
+				mc.camZ = skate.z();
+				mc.camYaw = skate.yaw();
+				mc.camPitch = skate.pitch();
+				mc.fov = skate.fov();
+			}
 		}
 		if (minecraft.gui.screen() != null) {
 			flags |= Proto.MC_SCREEN_OPEN;

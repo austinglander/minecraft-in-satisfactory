@@ -35,6 +35,15 @@ namespace satiscraftory
 		// how far from the eye Minecraft's own zoom collision let it go.
 		void Apply(APlayerController* Controller, AFGCharacterPlayer* Pioneer, const FPose& Pose, float McYaw, float McPitch, float VerticalFovDeg,
 			uint32 CameraMode, float CameraDistance);
+		// Skate 3 mode's camera for the next Apply with CameraMode 3 (MC coords and degrees).
+		void SetSkateCamera(double X, double Y, double Z, float Yaw, float Pitch)
+		{
+			SkateX = X;
+			SkateY = Y;
+			SkateZ = Z;
+			SkateYaw = Yaw;
+			SkatePitch = Pitch;
+		}
 		// Gives the view and the pioneer's own body back.
 		void Release(APlayerController* Controller, AFGCharacterPlayer* Pioneer);
 		// Minecraft restarted or the pioneer was teleported: forget the tick history.
@@ -60,6 +69,8 @@ namespace satiscraftory
 		float Zoom = 0.0f;
 		uint32 ZoomMode = 0;
 		double LastApply = 0.0;
+		double SkateX = 0, SkateY = 0, SkateZ = 0;
+		float SkateYaw = 0.0f, SkatePitch = 0.0f;
 		bool bApplied = false;
 		int ViewTargetResets = 0;
 	};

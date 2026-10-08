@@ -292,6 +292,8 @@ public final class SatisLink {
 		public float tickMs = 50.0F;
 		public int cameraMode;
 		public float cameraDistance;
+		public double camX, camY, camZ;
+		public float camYaw, camPitch;
 	}
 
 	public static void writeMcState(McState st) {
@@ -336,6 +338,11 @@ public final class SatisLink {
 		s.set(JAVA_FLOAT, b + MS_TICK_MS, st.tickMs);
 		s.set(JAVA_INT, b + MS_CAMERA_MODE, st.cameraMode);
 		s.set(JAVA_FLOAT, b + MS_CAMERA_DISTANCE, st.cameraDistance);
+		s.set(JAVA_DOUBLE, b + MS_CAM_X, st.camX);
+		s.set(JAVA_DOUBLE, b + MS_CAM_X + 8, st.camY);
+		s.set(JAVA_DOUBLE, b + MS_CAM_X + 16, st.camZ);
+		s.set(JAVA_FLOAT, b + MS_CAM_YAW, st.camYaw);
+		s.set(JAVA_FLOAT, b + MS_CAM_PITCH, st.camPitch);
 		INT.setRelease(s, b + MS_SEQ, seq + 2);
 	}
 

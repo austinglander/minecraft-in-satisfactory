@@ -255,6 +255,88 @@ Journal for the project (paths, versions, findings, failures, next steps).
   [CHAT]), SATISCRAFTORY_PICKUP_STONE=1 (stone floor under the path, for comparison).
 - R02 written: edges, pickup, lighting tuning, wandering, optional leftovers.
 
+## 2026-10-07 — R02 results; Skate 3 mode evaluation
+- R02: pickup, lighting (R02 ini values kept), wandering, slide steering, live skin, time lock pass. D13
+  approved. Cliff-edge crouch stop "finicky" → removed near Satisfactory geometry (canFallAtLeast false
+  when triangles are near; MC blocks keep vanilla). Backlog: edge finder, fall damage via the pioneer's
+  mFallDamageCurve (proposed), undead burning vs held noon, HostConfig defaults.
+- Owner asked to evaluate a "Skate 3 mode" on SK8-ENGINE/skate-3-rust-engine (GPL-3.0-only, Rust/Bevy,
+  needs the owner's Skate 3 Xbox 360 dump; physics tuning + animation graphs come from retail data).
+  Shallow clones in the scratchpad (not the repo). Findings: skate-core is engine-free (91k lines);
+  the tick loop lives in Bevy skate-game; SkateGM (Garry's Mod) embeds the sim in-process through
+  skate-host (Bevy-free host crate, ~56k lines, from the IW4L "2010 rust rewrite mashup", Apache-2.0)
+  with `Session::new(root, triangles, rails, spawn, heading)`, `tick(Controls)`, `pose()` (root + named
+  bone matrices + camera), and a lip-probe rail finder for non-Skate maps (rails.rs). Evaluation and
+  questions sent to the owner.
+
+## 2026-10-07 — Skate mode S0 started
+- Owner: pursue the Skate 3 mode now (Phase 4 paused); owns Skate 3 (X360), making an ISO; no gamepad →
+  KBM; skateboard item. Asked why Minecraft side: answered (player authority, world already there, Steve
+  pipeline, build speed). DESIGN D14, D15 (controls proposed), §16.
+- Installed Rust 1.91.1 (rustup, MSVC, minimal) under %USERPROFILE%\.cargo; numpy + Pillow for Python 3.13.
+- SkateGM cloned to /SkateGM (ignored). skate-host builds with MSVC + RUSTC_BOOTSTRAP + SkateGM's gate
+  wrapper in 1m44s (no -Zbuild-std needed). Native refpack.dll built for the exporter.
+- `skate/` crate satis-skate: C ABI (sk_preload/create/activate/step/tick/set_world/bone_name/last_error,
+  panics caught) + skate-probe (floor, 15° ramp, 0.5 m ledge with rail; push/ollie/steer script). Builds.
+  Waiting on the ISO to convert data and run the probe. Pose has no separate board transform: check bone
+  names in the probe.
+
+## 2026-10-07 — Skate mode S0–S2
+- ISO in the repo root (ignored: `*.iso`, `*.xex`). SkateGM exporter → C:/SatisDev/skate3/assets in 6 s.
+- skate-probe: loads in 11.6 s (skater animations 6.5 s); push 3.3→5.6→8.5 m/s; ollie 0.9 m / 0.6 s
+  (GroundAnimation → KnownAir → PhysicsGround); heading 0 = +Z, left stick left turns to +X (= Minecraft);
+  36 bones incl. SKATEBOARD_ROOT, trucks and wheels.
+- Minecraft side: SkateNative (FFM; SkControls 12 B, SkPose 208 B), SkateMode (loader thread, enter/tick/leave,
+  three skate ticks per client tick, player pos/yaw from the root, KBM → pad), SkateWorld (Satisfactory tris with
+  downward floors flipped up + MC block faces culled between full blocks), SkateItems/SkateboardItem
+  (satiscraftory:skateboard, Tools & Utilities, generated 16x16 icon), SkateFallMixin (no fall damage),
+  SkateTravelMixin (no MC movement), SkateActionsMixin (no attack/use), config skateLibrary/skateData/
+  skateMouseSensitivity (SatisConfig.addMissing). MC 26.3 key codes are SDL scancodes (InputConstants.KEY_*).
+- Mouse in MC mode is integrated into look angles on the Satisfactory side, so Flick-It reads host yaw/pitch
+  deltas for now; S3 (Satisfactory rebuild) will send raw deltas and take the skate camera from Minecraft.
+- Fake host SATISCRAFTORY_SKATE=1 (+ SATISCRAFTORY_FLOOR_RADIUS): load 12–14 s; pushes to 8.8 m/s; ollie 0.8 m and
+  landing; D steers right (−X); F steps off onto the floor; world rebuilds 12–19 ms; no server movement warnings.
+- R03 written (first ride). Known gaps: no skater pose/board, camera follows mouse, no rails.
+
+## 2026-10-07 — R03 results; skate S3 (camera, pose, board)
+- R03: on/off, push/brake/steer, Space ollie, terrain, long rides pass; controls OK. Flick-It and grabs
+  untestable without visuals. R03.9: tick failed with NaN ("Non-finite torque_acceleration") near MC blocks,
+  then every activate failed (NaN state survives recover_after_error).
+- Fixes: satis-skate filters degenerate/non-finite triangles; SkateMode.restart() drops a broken Sim and
+  reloads (preload cache makes it ~6 s); NaN root → restart; error text cut to 160 chars.
+- sk_score (ScoreView) → action bar ("trick +points (line xN)"); IDs → words until the language table is
+  extracted (upstream HUD tool is heavy).
+- Protocol v8: McState cameraMode 3 (kCameraSkate) + camX/Y/Z, camYaw/camPitch (0xE8). Satisfactory: InputBridge
+  SetRawMouse → kInMouseMove (sub-count remainders kept); PioneerPuppet sets LookYaw/Pitch from the skate camera
+  while skating; CameraDriver.SetSkateCamera + mode-3 branch. HostConfig defaults = R02 values. Built (editor +
+  package ~3 min incremental) and installed.
+- Minecraft: raw mouse → Flick-It (90 counts/tick full, spring 0.35); skate camera from the sim (forward = basis z,
+  as SkateGM) interpolated per frame into McState; third person while skating. SkatePose: joints per tick in the
+  player frame (root-relative skeleton, decided as SkateGM), parts pivoted at joints and aimed at the next
+  joint (Matrix3f → Euler ZYX), side axis from the shoulders (stance), legs to the soles, yScale fits limb length;
+  SkateboardLayer draws satiscraftory:skateboard_3d (item model with 9 boxes) at the trucks/wheels; held items,
+  cape, parrots, worn equipment hidden while skating (equipment/cape stay in the standing pose otherwise).
+- Fake host: avatar dumps + tools/plot_avatar.py (side/front/top renders) used as the pose oracle; skeleton joint
+  log (SATISCRAFTORY_SKATE_DEBUG). Found and removed: the held 2D skateboard item, the elytra (owner's test
+  player wears one), the cape.
+- R04 written.
+
+## 2026-10-07 — Survival skating: flicker, lag, "moved wrongly"
+- Owner: flickering Steve and lag while skating; many "moved wrongly" warnings. Log: 515 warnings, all in
+  Survival (401 while skating, 114 after stepping off until F8); skate world rebuilt ~7/s alternating between
+  the skater (-233,-8,1538) and (-301,-3,1529). Cause: ServerGamePacketListenerImpl re-runs each move with
+  server collision (now triangles, since the pickup fix); on real terrain it disagreed, rejected and pulled the
+  player back to its last good position each tick; SkateMode then rebuilt around both positions (~50 ms each)
+  and Steve was drawn at both. Creative skips the check (why R03/fake host never showed it).
+- Fixes: SkateMoveMixin (ServerPlayer MoverType.PLAYER moves are taken as-is while skating); SkateMode rebuilds
+  by the skater's position and treats an unexplained jump > 8 m as a teleport (re-activates there).
+- Fake host: SATISCRAFTORY_SURVIVAL=1 (+ playerGameType check), SATISCRAFTORY_YAW (pioneer facing; -90 rides the
+  ramp). Survival ramp run: 0 warnings, 1 rebuild. Control without the fix on the fake ramp: 2 server-side
+  disagreements of ~0.3 m vertical (mechanism shown; the fake world is too simple to reach the snap-back).
+  Temporary MoveDebugMixin removed. R04.10 added.
+- Not yet addressed: the skate camera (Minecraft clock) vs Steve's position (Satisfactory's tick interpolation)
+  run on different clocks; revisit if lag remains after this fix.
+
 ## Next: Phase 0 (toolchain + link)
 - Owner: link Epic↔GitHub and accept the UE org invite; Audiokinetic account for the Wwise Launcher.
 - Install: VS 2022 MSVC v14.38 + .NET 4.8.1 SDK components, Wwise (confirm version), CSS UE editor, SML dev.

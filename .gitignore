@@ -22,3 +22,8 @@ DerivedDataCache/
 /fabric/run/
 /fabric/bin/
 /docs/testing/shots/
+/SkateGM/
+/skate/target/
+# Game files (never committed)
+*.iso
+*.xex

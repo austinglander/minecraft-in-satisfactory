@@ -17,7 +17,7 @@ import sys
 import time
 
 MAGIC = 0x43544153  # "SATC"
-VERSION = 7
+VERSION = 8
 NAME = os.environ.get("SATISCRAFTORY_LINK", "Local\\SatisCraftory_v1")
 OFF_HOST = 0x100
 OFF_MC = 0x200
@@ -70,7 +70,7 @@ class Link:
     def heartbeat(self):
         struct.pack_into("<Q", self.m, 0x10, k32.GetTickCount64())
 
-    def write_host(self, x, y, z, yaw=0.0, pitch=0.0):
+    def write_host(self, x, y, z, yaw=float(os.environ.get("SATISCRAFTORY_YAW", "0")), pitch=0.0):
         self.seq += 1  # odd: writing
         struct.pack_into("<I", self.m, OFF_HOST, self.seq)
         struct.pack_into("<IIIdddffIIIf", self.m, OFF_HOST + 4,
@@ -112,7 +112,7 @@ class Link:
         self.m[OFF_COL + 0x80 + pos + 8:OFF_COL + 0x80 + pos + 8 + len(payload)] = payload
         struct.pack_into("<Q", self.m, OFF_COL, head + msg)
 
-    def send_world(self, px, py, pz, radius=3):
+    def send_world(self, px, py, pz, radius=int(os.environ.get("SATISCRAFTORY_FLOOR_RADIUS", "3"))):
         """Regions of 8 blocks: floor at py, plus a ramp rising +X from px+4."""
         import math
         self.write_col(1, struct.pack("<I", 1))  # clear, epoch 1
@@ -220,6 +220,13 @@ class Link:
                         x, y, z = struct.unpack_from("<3f", self.m, vs + i * 32)
                         xs.append(x); ys.append(y); zs.append(z)
                     self.last_avatar = (nb, nv, max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs), min(ys))
+                    batches = [struct.unpack_from("<IIII", self.m, body + 16 + i * 16) for i in range(nb)]
+                    tris = []
+                    for tex, first, count, _flags in batches:
+                        for i in range(first, first + count):
+                            x, y, z, u, v, color = struct.unpack_from("<5fI", self.m, vs + i * 32)
+                            tris.append((x, y, z, tex))
+                    self.last_avatar_raw = tris
             tail += (8 + size + 7) & ~7
         struct.pack_into("<Q", self.m, OFF_RENDER + 0x40, tail)
 
@@ -249,6 +256,67 @@ class Link:
         struct.pack_into("<Q", self.m, OFF_EVENTS + 0x40, tail)
 
 
+def pump(link, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        link.heartbeat(); link.write_host(*PIONEER); link.drain_render(); time.sleep(1 / 60)
+
+
+def watch(link, seconds, label, last=[None]):
+    """Pumps for `seconds`, printing Minecraft's player position each new tick."""
+    end = time.time() + seconds
+    while time.time() < end:
+        link.heartbeat(); link.write_host(*PIONEER); link.drain_render()
+        q = struct.unpack_from("<q", link.m, OFF_MC + 0x68)[0]
+        if q != last[0]:
+            last[0] = q
+            px_, py_, pz_, cx_, cy_, cz_ = struct.unpack_from("<6d", link.m, OFF_MC + 0x70)
+            step = ((cx_ - px_) ** 2 + (cz_ - pz_) ** 2) ** 0.5
+            print(f"    {label:>8} pos ({cx_:9.2f} {cy_:7.2f} {cz_:9.2f}) step {step:5.3f} ({step * 20:5.2f} m/s)")
+        time.sleep(1 / 240)
+
+
+def dump_avatar(link, name):
+    """Writes the latest avatar's vertices (x y z texture, three per triangle) to %TEMP%/<name>.json."""
+    import json
+    raw = getattr(link, "last_avatar_raw", None)
+    out = os.path.join(os.environ.get("TEMP", "."), name + ".json")
+    with open(out, "w") as f:
+        json.dump(raw or [], f)
+    print(f"  avatar dump {out}: {len(raw or []) // 3} triangles; {link.last_avatar}")
+
+
+def skate_scenario(link):
+    """SATISCRAFTORY_SKATE=1: skateboard in hand, use it (loads Skate 3), use again (step on), push, ollie, step off."""
+    if os.environ.get("SATISCRAFTORY_SURVIVAL") == "1":
+        print("  skate: survival")
+        link.type_command("/gamemode survival")
+        link.type_command("/data get entity @s playerGameType")
+    print("  skate: skateboard into the main hand")
+    link.type_command("/item replace entity @s weapon.mainhand with satiscraftory:skateboard")
+    pump(link, 1.0)
+    print("  skate: right-click (starts loading Skate 3)")
+    link.push_input(2, 3, 1); pump(link, 0.1); link.push_input(2, 3, 0)
+    pump(link, float(os.environ.get("SATISCRAFTORY_SKATE_LOAD", "25")))
+    print("  skate: right-click (step on)")
+    link.push_input(2, 3, 1); pump(link, 0.1); link.push_input(2, 3, 0)
+    watch(link, 1.0, "on")
+    dump_avatar(link, "avatar_standing")
+    for k in range(4):
+        link.push_input(1, 26, 1); watch(link, 0.25, "push"); link.push_input(1, 26, 0); watch(link, 0.75, "roll")
+    dump_avatar(link, "avatar_rolling")
+    print("  skate: Space (ollie)")
+    link.push_input(1, 44, 1); watch(link, 0.1, "ollie"); link.push_input(1, 44, 0); watch(link, 0.35, "ollie")
+    dump_avatar(link, "avatar_air")
+    watch(link, 1.05, "ollie")
+    cam = struct.unpack_from("<If3d2f", link.m, OFF_MC + 0xC0)
+    print(f"  McState camera: mode {cam[0]} pos ({cam[2]:.2f} {cam[3]:.2f} {cam[4]:.2f}) yaw {cam[5]:.1f} pitch {cam[6]:.1f}")
+    print("  skate: D (steer right) for 1 s")
+    link.push_input(1, 7, 1); watch(link, 1.0, "steer"); link.push_input(1, 7, 0)
+    print("  skate: F (step off)")
+    link.push_input(1, 9, 1); watch(link, 0.1, "off"); link.push_input(1, 9, 0); watch(link, 3.0, "off")
+
+
 def main():
     seconds = float(sys.argv[1]) if len(sys.argv) > 1 else 120.0
     link = Link()
@@ -266,6 +334,9 @@ def main():
             sent_world = True
             print("  sent collision: floor at y=%.1f and a ramp rising east" % PIONEER[1])
             walk_at = time.time() + 15.0  # after Minecraft has opened its world
+        if sent_world and walk_at and time.time() >= walk_at and os.environ.get("SATISCRAFTORY_SKATE") == "1":
+            walk_at = None
+            skate_scenario(link)
         if sent_world and walk_at and time.time() >= walk_at:
             if os.environ.get("SATISCRAFTORY_PICKUP") == "1":
                 # Diamonds on the path ahead (no pickup delay); walking over them should collect all.

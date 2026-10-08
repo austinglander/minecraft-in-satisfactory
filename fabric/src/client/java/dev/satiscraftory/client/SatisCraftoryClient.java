@@ -15,6 +15,15 @@ public final class SatisCraftoryClient implements ClientModInitializer {
 				dev.satiscraftory.SprintBoost.update(minecraft.player);
 			}
 		});
+		dev.satiscraftory.client.skate.SkateMode.init();
+		ClientTickEvents.START_CLIENT_TICK.register(minecraft -> {
+			// F steps off the board while skating; it mustn't also swap the off-hand item.
+			if (dev.satiscraftory.client.skate.SkateMode.active()) {
+				while (minecraft.options.keySwapOffhand.consumeClick()) {
+				}
+			}
+		});
+		ClientTickEvents.END_CLIENT_TICK.register(dev.satiscraftory.client.skate.SkateMode::tick);
 		ClientTickEvents.START_CLIENT_TICK.register(Slide::beforeTick);
 		ClientTickEvents.END_CLIENT_TICK.register(Slide::afterTick);
 		// Players (client-side movement and the integrated server's re-check of it) use the smooth
