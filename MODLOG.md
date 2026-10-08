@@ -372,6 +372,15 @@ Journal for the project (paths, versions, findings, failures, next steps).
   adds it to the interpolated feet it draws Steve at. Satisfactory rebuilt (editor 83 s + package) and installed;
   fake host: links, camera offset (-0.12, 1.83, -2.58), skating unchanged.
 
+## 2026-10-08 — Skate world jitter
+- Owner after v9: Steve smooth, the world jitters. Cause: END_CLIENT_TICK order: SatisClient.clientTick
+  (publishTick: prev = xo, cur = getX) ran before SkateMode.tick moved the player, so while skating every
+  tick snapshot had prev == cur; Satisfactory's interpolation held still within ticks and jumped between them
+  (the camera, now locked to the feet, stepped at 20 Hz). The fake host showed it all along ("step 0.000"
+  while the position advanced), misread as a measuring artifact.
+- Fix: SkateMode.tick registered before SatisClient.clientTick. Fake host: per-tick step 0.2/0.35/0.42 m
+  (4/7/8.5 m/s) instead of 0. Minecraft side only.
+
 ## Next: Phase 0 (toolchain + link)
 - Owner: link Epic↔GitHub and accept the UE org invite; Audiokinetic account for the Wwise Launcher.
 - Install: VS 2022 MSVC v14.38 + .NET 4.8.1 SDK components, Wwise (confirm version), CSS UE editor, SML dev.

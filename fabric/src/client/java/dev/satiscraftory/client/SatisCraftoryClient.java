@@ -8,6 +8,9 @@ public final class SatisCraftoryClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		SatisLink.announceRunning();
+		// Skate mode moves the player first: SatisClient.clientTick then publishes this tick's position to
+		// Satisfactory (its smoothing saw no movement within a tick otherwise, and the world jittered).
+		ClientTickEvents.END_CLIENT_TICK.register(dev.satiscraftory.client.skate.SkateMode::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(SatisClient::clientTick);
 		ClientTickEvents.END_CLIENT_TICK.register(SkinOverride::tick);
 		ClientTickEvents.START_CLIENT_TICK.register(minecraft -> {
@@ -24,7 +27,6 @@ public final class SatisCraftoryClient implements ClientModInitializer {
 				}
 			}
 		});
-		ClientTickEvents.END_CLIENT_TICK.register(dev.satiscraftory.client.skate.SkateMode::tick);
 		ClientTickEvents.START_CLIENT_TICK.register(Slide::beforeTick);
 		ClientTickEvents.END_CLIENT_TICK.register(Slide::afterTick);
 		// Players (client-side movement and the integrated server's re-check of it) use the smooth
