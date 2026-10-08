@@ -219,8 +219,9 @@ namespace satiscraftory
 		}
 		FRotator Rotation(proto::McPitchToUe(LookPitch + BobPitchDeg), proto::McYawToUe(CamYaw), 0.0);
 		if (CameraMode == proto::kCameraSkate) {
-			// Skate 3's own camera, as Minecraft computed it (SkateMode).
-			Eye = McToUeVec(SkateX, SkateY, SkateZ);
+			// Skate 3's own camera, as Minecraft computed it (SkateMode), at its offset from the feet we draw
+			// Steve at: locked to him, whatever the two games' frame clocks do (v9).
+			Eye = McToUeVec(Pose.FeetX + SkateX, Pose.FeetY + SkateY, Pose.FeetZ + SkateZ);
 			Rotation = FRotator(proto::McPitchToUe(SkatePitch), proto::McYawToUe(SkateYaw), 0.0);
 			Zoom = 0.0f;
 		}

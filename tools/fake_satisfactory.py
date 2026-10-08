@@ -17,7 +17,7 @@ import sys
 import time
 
 MAGIC = 0x43544153  # "SATC"
-VERSION = 8
+VERSION = 9
 NAME = os.environ.get("SATISCRAFTORY_LINK", "Local\\SatisCraftory_v1")
 OFF_HOST = 0x100
 OFF_MC = 0x200

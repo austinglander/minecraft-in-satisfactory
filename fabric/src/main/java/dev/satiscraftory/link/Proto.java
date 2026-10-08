@@ -8,7 +8,7 @@ public final class Proto {
 	}
 
 	public static final int MAGIC = 0x43544153; // "SATC"
-	public static final int VERSION = 8;
+	public static final int VERSION = 9;
 	public static final String MAPPING_NAME = System.getProperty("satiscraftory.link", "Local\\SatisCraftory_v1");
 	public static final double UNITS_PER_BLOCK = 100.0;
 

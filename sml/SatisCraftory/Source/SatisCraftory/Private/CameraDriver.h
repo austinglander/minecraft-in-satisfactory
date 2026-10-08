@@ -35,7 +35,7 @@ namespace satiscraftory
 		// how far from the eye Minecraft's own zoom collision let it go.
 		void Apply(APlayerController* Controller, AFGCharacterPlayer* Pioneer, const FPose& Pose, float McYaw, float McPitch, float VerticalFovDeg,
 			uint32 CameraMode, float CameraDistance);
-		// Skate 3 mode's camera for the next Apply with CameraMode 3 (MC coords and degrees).
+		// Skate 3 mode's camera for the next Apply with CameraMode 3: offset from the feet (MC blocks), degrees.
 		void SetSkateCamera(double X, double Y, double Z, float Yaw, float Pitch)
 		{
 			SkateX = X;

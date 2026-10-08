@@ -346,11 +346,12 @@ public final class SatisClient {
 			mc.cameraDistance = camera.isDetached() ? (float) camera.position().distanceTo(player.getEyePosition(partial)) : 0.0F;
 			dev.satiscraftory.client.skate.SkateMode.Camera skate = dev.satiscraftory.client.skate.SkateMode.camera(partial);
 			if (skate != null) {
-				// Skate 3's camera (v8): Satisfactory shows this view and sends us the raw mouse.
+				// Skate 3's camera: Satisfactory shows this view and sends us the raw mouse. Sent as an offset
+				// from the feet (same partial tick), which Satisfactory adds to the feet it draws Steve at (v9).
 				mc.cameraMode = Proto.CAMERA_SKATE;
-				mc.camX = skate.x();
-				mc.camY = skate.y();
-				mc.camZ = skate.z();
+				mc.camX = skate.x() - feet.x;
+				mc.camY = skate.y() - feet.y;
+				mc.camZ = skate.z() - feet.z;
 				mc.camYaw = skate.yaw();
 				mc.camPitch = skate.pitch();
 				mc.fov = skate.fov();

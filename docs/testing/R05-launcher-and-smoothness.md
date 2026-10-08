@@ -46,7 +46,9 @@ Notes:
 
 ### R05.4 Steve's smoothness
 F5 (mouse 5) while walking and running, then skate (third person is automatic).
-**Expected:** Steve moves smoothly, no visible stepping; while skating, no hitch every couple of seconds.
+**Expected:** Steve moves smoothly, no visible stepping; while skating, no hitch every couple of seconds, and no
+vibrating when you move (owner report after R05 was written: Steve vibrated with any movement while skating; the
+skate camera and Steve were placed on different clocks; the camera is now locked to Steve, protocol v9).
 
 Result:
 Notes:

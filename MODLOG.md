@@ -363,6 +363,15 @@ Journal for the project (paths, versions, findings, failures, next steps).
   loads Skate 3 during startup. Skate test ~3 min -> ~50 s (5 s of it a rebuild).
 - R05 written.
 
+## 2026-10-07 — Skate vibration
+- Owner: Steve vibrates with any movement in skate mode only. Cause: Satisfactory placed Steve at its own
+  interpolation of Minecraft's ticks (its clock) but the skate camera at the absolute position Minecraft
+  computed (Minecraft's clock); the clocks beat, so at skating speed Steve shifted against the camera every
+  frame. F5 and walking use Satisfactory's interpolation for both, hence smooth.
+- Protocol v9: McState cam* is the camera's offset from the feet (same partial tick in Minecraft); CameraDriver
+  adds it to the interpolated feet it draws Steve at. Satisfactory rebuilt (editor 83 s + package) and installed;
+  fake host: links, camera offset (-0.12, 1.83, -2.58), skating unchanged.
+
 ## Next: Phase 0 (toolchain + link)
 - Owner: link Epic↔GitHub and accept the UE org invite; Audiokinetic account for the Wwise Launcher.
 - Install: VS 2022 MSVC v14.38 + .NET 4.8.1 SDK components, Wwise (confirm version), CSS UE editor, SML dev.
