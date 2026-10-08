@@ -56,35 +56,53 @@ public final class SkateWorld {
 		int x0 = (int) Math.floor(box.minX), x1 = (int) Math.floor(box.maxX);
 		int y0 = Math.max((int) Math.floor(box.minY), level.getMinY()), y1 = Math.min((int) Math.floor(box.maxY), level.getMaxY());
 		int z0 = (int) Math.floor(box.minZ), z1 = (int) Math.floor(box.maxZ);
-		for (int x = x0; x <= x1; x++) {
-			for (int z = z0; z <= z1; z++) {
-				if (!level.hasChunk(x >> 4, z >> 4)) {
+		// By chunk section, skipping all-air ones (most of them: this is a void world).
+		for (int cx = x0 >> 4; cx <= x1 >> 4; cx++) {
+			for (int cz = z0 >> 4; cz <= z1 >> 4; cz++) {
+				if (!level.hasChunk(cx, cz)) {
 					continue;
 				}
-				for (int y = y0; y <= y1; y++) {
-					pos.set(x, y, z);
-					BlockState state = level.getBlockState(pos);
-					if (state.isAir()) {
+				var chunk = level.getChunk(cx, cz);
+				for (int sy = y0 >> 4; sy <= y1 >> 4; sy++) {
+					var section = chunk.getSection(level.getSectionIndexFromSectionY(sy));
+					if (section == null || section.hasOnlyAir()) {
 						continue;
 					}
-					VoxelShape shape = state.getCollisionShape(level, pos);
-					if (shape.isEmpty()) {
-						continue;
-					}
-					boolean full = shape == Shapes.block() || Shapes.block().equals(shape);
-					for (AABB b : shape.toAabbs()) {
-						for (Direction face : Direction.values()) {
-							if (full) {
-								next.setWithOffset(pos, face);
-								BlockState neighbour = level.getBlockState(next);
-								if (!neighbour.isAir() && neighbour.isCollisionShapeFullBlock(level, next)) {
-									continue; // hidden between two full blocks
-								}
+					int bx0 = Math.max(x0, cx << 4), bx1 = Math.min(x1, (cx << 4) + 15);
+					int bz0 = Math.max(z0, cz << 4), bz1 = Math.min(z1, (cz << 4) + 15);
+					int by0 = Math.max(y0, sy << 4), by1 = Math.min(y1, (sy << 4) + 15);
+					for (int x = bx0; x <= bx1; x++) {
+						for (int z = bz0; z <= bz1; z++) {
+							for (int y = by0; y <= by1; y++) {
+								addBlock(level, pos.set(x, y, z), next, origin, out);
 							}
-							addFace(out, b.move(x - origin.x, y - origin.y, z - origin.z), face);
 						}
 					}
 				}
+			}
+		}
+	}
+
+	private static void addBlock(ClientLevel level, BlockPos.MutableBlockPos pos, BlockPos.MutableBlockPos next, Vec3 origin, FloatList out) {
+		BlockState state = level.getBlockState(pos);
+		if (state.isAir()) {
+			return;
+		}
+		VoxelShape shape = state.getCollisionShape(level, pos);
+		if (shape.isEmpty()) {
+			return;
+		}
+		boolean full = shape == Shapes.block() || Shapes.block().equals(shape);
+		for (AABB b : shape.toAabbs()) {
+			for (Direction face : Direction.values()) {
+				if (full) {
+					next.setWithOffset(pos, face);
+					BlockState neighbour = level.getBlockState(next);
+					if (!neighbour.isAir() && neighbour.isCollisionShapeFullBlock(level, next)) {
+						continue; // hidden between two full blocks
+					}
+				}
+				addFace(out, b.move(pos.getX() - origin.x, pos.getY() - origin.y, pos.getZ() - origin.z), face);
 			}
 		}
 	}

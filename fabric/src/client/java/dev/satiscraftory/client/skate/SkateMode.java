@@ -45,6 +45,15 @@ public final class SkateMode {
 	private static boolean active;
 	private static Vec3 origin = Vec3.ZERO;
 	private static Vec3 builtAround = Vec3.ZERO;
+	/** A world being built in the background, and where around. */
+	private static java.util.concurrent.@Nullable CompletableFuture<SkateNative.BuiltWorld> building;
+	private static Vec3 buildingAround = Vec3.ZERO;
+	private static long buildingSince;
+	private static final java.util.concurrent.ExecutorService BUILDER = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+		Thread t = new Thread(r, "SatisCraftory skate world");
+		t.setDaemon(true);
+		return t;
+	});
 	/** Where skate mode last put the player (to tell a real teleport from our own moves). */
 	private static @Nullable Vec3 placed;
 	/** A move this large between ticks that skate mode didn't make is a teleport: the skater follows. */
@@ -66,6 +75,13 @@ public final class SkateMode {
 
 	public static void init() {
 		SkateState.clientUse = SkateMode::onUse;
+	}
+
+	/** Tests (SATISCRAFTORY_SKATE_PRELOAD): load Skate 3 at startup instead of on first use. */
+	public static void preloadIfRequested() {
+		if (System.getenv("SATISCRAFTORY_SKATE_PRELOAD") != null && load == Load.IDLE) {
+			startLoading();
+		}
 	}
 
 	public static boolean active() {
@@ -225,6 +241,7 @@ public final class SkateMode {
 		}
 		active = false;
 		SkateState.skating = false;
+		dropBuild();
 		haveCamera = false;
 		SkatePose.reset();
 		if (cameraBefore != null) {
@@ -253,15 +270,68 @@ public final class SkateMode {
 		SatisCraftory.LOG.warn("SatisCraftory: restarting Skate 3 ({})", why);
 		SkateNative.Sim s = sim;
 		sim = null;
+		dropBuild();
 		if (s != null) {
-			try {
-				s.close();
-			} catch (RuntimeException e) {
-				SatisCraftory.LOG.warn("SatisCraftory: closing the broken skate simulation failed", e);
-			}
+			// On the world builder's thread, after any build still using this skater's builder.
+			BUILDER.execute(() -> {
+				try {
+					s.close();
+				} catch (RuntimeException e) {
+					SatisCraftory.LOG.warn("SatisCraftory: closing the broken skate simulation failed", e);
+				}
+			});
 		}
 		load = Load.IDLE;
 		startLoading();
+	}
+
+	/** Gathers the world around {@code around} here (the level is read on this thread only) and builds it on BUILDER. */
+	private static void startBuild(SkateNative.Sim s, Minecraft minecraft, Vec3 around) {
+		long t0 = System.nanoTime();
+		SkateNative.World world = SkateWorld.build(minecraft.level, around, origin);
+		var builder = s.builder();
+		buildingAround = around;
+		buildingSince = t0;
+		gatherMs = (System.nanoTime() - t0) / 1_000_000;
+		building = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+			try {
+				return SkateNative.buildWorld(builder, world);
+			} catch (SkateNative.SkateException e) {
+				throw new java.util.concurrent.CompletionException(e);
+			}
+		}, BUILDER);
+	}
+
+	private static long gatherMs;
+
+	/** Swaps in a world that finished building (on this, the simulation's thread). */
+	private static void installBuiltWorld(SkateNative.Sim s) throws SkateNative.SkateException {
+		var b = building;
+		if (b == null || !b.isDone()) {
+			return;
+		}
+		building = null;
+		SkateNative.BuiltWorld world;
+		try {
+			world = b.join();
+		} catch (java.util.concurrent.CompletionException e) {
+			SatisCraftory.LOG.warn("SatisCraftory: skate world build failed: {}", brief(String.valueOf(e.getCause())));
+			return;
+		}
+		long t0 = System.nanoTime();
+		s.install(world);
+		builtAround = buildingAround;
+		SatisCraftory.LOG.info("SatisCraftory: skate world {} triangles around {} (render thread: gather {} ms + install {} ms; ready after {} ms)",
+			world.triangles, buildingAround, gatherMs, (System.nanoTime() - t0) / 1_000_000, (System.nanoTime() - buildingSince) / 1_000_000);
+	}
+
+	/** Drops a background build (its world is freed when it finishes). */
+	private static void dropBuild() {
+		var b = building;
+		building = null;
+		if (b != null) {
+			b.thenAccept(SkateNative.BuiltWorld::free);
+		}
 	}
 
 	private static void rebuild(SkateNative.Sim s, Minecraft minecraft, Vec3 around) throws SkateNative.SkateException {
@@ -297,14 +367,17 @@ public final class SkateMode {
 				// Moved by something else (a /tp, Satisfactory putting the pioneer somewhere): skate on from there.
 				SatisCraftory.LOG.info("SatisCraftory: skater teleported {} -> {}", placed, pos);
 				origin = new Vec3(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z));
+				dropBuild(); // built relative to the old origin
 				rebuild(s, minecraft, pos);
 				s.activate((float) (pos.x - origin.x), (float) (pos.y - origin.y), (float) (pos.z - origin.z), -player.getYRot() * Mth.DEG_TO_RAD);
 				SkatePose.reset();
 			}
-			// The world follows the skater (not the player's position, which the server could set back).
+			// The world follows the skater (not the player's position, which the server could set back),
+			// built in the background: the skater rides the current one (48 m around) meanwhile.
 			Vec3 skater = new Vec3(origin.x + s.rootX(), origin.y + s.rootY(), origin.z + s.rootZ());
-			if (skater.distanceTo(builtAround) > REBUILD_DISTANCE) {
-				rebuild(s, minecraft, skater);
+			installBuiltWorld(s);
+			if (building == null && skater.distanceTo(builtAround) > REBUILD_DISTANCE) {
+				startBuild(s, minecraft, skater);
 			}
 			s.step(TICK_SECONDS, controls(minecraft));
 		} catch (SkateNative.SkateException e) {

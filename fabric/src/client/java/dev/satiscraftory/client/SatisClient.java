@@ -56,6 +56,11 @@ public final class SatisClient {
 		return linked;
 	}
 
+	/** Minecraft's own window is hidden (Satisfactory shows everything). */
+	public static boolean windowHidden() {
+		return windowHidden;
+	}
+
 	/** Satisfactory is in game and in Minecraft mode: this player is the one being played. */
 	public static boolean driving() {
 		return linked && host.inGame() && host.mcMode();

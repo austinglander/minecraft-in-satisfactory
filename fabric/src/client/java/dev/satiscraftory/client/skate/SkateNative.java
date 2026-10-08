@@ -37,6 +37,7 @@ public final class SkateNative {
 		SCORE_TRICK = 24, SCORE_SIZE = 88;
 
 	private static MethodHandle lastError, preload, create, destroy, period, activate, step, setWorld, boneName, score;
+	private static MethodHandle builder, builderFree, worldBuild, worldInstall, worldFree;
 
 	private SkateNative() {
 	}
@@ -68,6 +69,11 @@ public final class SkateNative {
 		setWorld = linker.downcallHandle(lib.findOrThrow("sk_set_world"), FunctionDescriptor.of(I, A, A, I, A, A, I));
 		boneName = linker.downcallHandle(lib.findOrThrow("sk_bone_name"), FunctionDescriptor.of(I, A, I, A, I));
 		score = linker.downcallHandle(lib.findOrThrow("sk_score"), FunctionDescriptor.of(I, A, A));
+		builder = linker.downcallHandle(lib.findOrThrow("sk_builder"), FunctionDescriptor.of(A, A));
+		builderFree = linker.downcallHandle(lib.findOrThrow("sk_builder_free"), FunctionDescriptor.ofVoid(A));
+		worldBuild = linker.downcallHandle(lib.findOrThrow("sk_world_build"), FunctionDescriptor.of(A, A, A, I, A, A, I));
+		worldInstall = linker.downcallHandle(lib.findOrThrow("sk_world_install"), FunctionDescriptor.of(I, A, A));
+		worldFree = linker.downcallHandle(lib.findOrThrow("sk_world_free"), FunctionDescriptor.ofVoid(A));
 	}
 
 	private static String error() {
@@ -148,6 +154,51 @@ public final class SkateNative {
 		}
 	}
 
+	/** A world built off the simulation's thread (Sim.builder + buildWorld); install it or free it. */
+	public static final class BuiltWorld {
+		private MemorySegment handle;
+		public final int triangles;
+
+		private BuiltWorld(MemorySegment handle, int triangles) {
+			this.handle = handle;
+			this.triangles = triangles;
+		}
+
+		public synchronized void free() {
+			if (this.handle != null) {
+				try {
+					worldFree.invokeExact(this.handle);
+				} catch (Throwable t) {
+					throw rethrow(t);
+				} finally {
+					this.handle = null;
+				}
+			}
+		}
+
+		synchronized MemorySegment take() {
+			MemorySegment h = this.handle;
+			this.handle = null;
+			return h;
+		}
+	}
+
+	/** Builds {@code world} with a builder from Sim.builder(); any thread. */
+	public static BuiltWorld buildWorld(MemorySegment builder, World world) throws SkateException {
+		try (Arena arena = Arena.ofConfined()) {
+			Segments s = segments(arena, world);
+			MemorySegment built = (MemorySegment) worldBuild.invokeExact(builder, s.tris(), s.triCount(), s.points(), s.lengths(), s.railCount());
+			if (built.equals(MemorySegment.NULL)) {
+				throw new SkateException(error());
+			}
+			return new BuiltWorld(built, world.triangleCount());
+		} catch (SkateException e) {
+			throw e;
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
 	/** One pad state. Sticks -1..1 (x right, y up/forward), triggers 0..1. */
 	public record Controls(int buttons, float leftTrigger, float rightTrigger, float leftX, float leftY, float rightX, float rightY) {
 		public static final Controls NEUTRAL = new Controls(0, 0, 0, 0, 0, 0, 0);
@@ -162,9 +213,39 @@ public final class SkateNative {
 		private final MemorySegment controls = this.arena.allocate(CONTROLS);
 		private final MemorySegment scoreView = this.arena.allocate(SCORE_SIZE, 4);
 		private boolean closed;
+		private MemorySegment builderHandle;
 
 		private Sim(MemorySegment handle) {
 			this.handle = handle;
+		}
+
+		/** This skater's collision builder, for buildWorld on another thread. */
+		public synchronized MemorySegment builder() {
+			if (this.builderHandle == null) {
+				try {
+					this.builderHandle = (MemorySegment) builder.invokeExact(this.handle);
+				} catch (Throwable t) {
+					throw rethrow(t);
+				}
+			}
+			return this.builderHandle;
+		}
+
+		/** Swaps in a world from buildWorld (which it consumes). */
+		public void install(BuiltWorld world) throws SkateException {
+			MemorySegment h = world.take();
+			if (h == null) {
+				throw new SkateException("world already used");
+			}
+			try {
+				if ((int) worldInstall.invokeExact(this.handle, h) < 0) {
+					throw new SkateException(error());
+				}
+			} catch (SkateException e) {
+				throw e;
+			} catch (Throwable t) {
+				throw rethrow(t);
+			}
 		}
 
 		/** Seconds per tick (1/60). */
@@ -333,6 +414,10 @@ public final class SkateNative {
 			}
 			this.closed = true;
 			try {
+				if (this.builderHandle != null) {
+					builderFree.invokeExact(this.builderHandle);
+					this.builderHandle = null;
+				}
 				destroy.invokeExact(this.handle);
 			} catch (Throwable t) {
 				throw rethrow(t);

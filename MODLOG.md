@@ -337,6 +337,32 @@ Journal for the project (paths, versions, findings, failures, next steps).
 - Not yet addressed: the skate camera (Minecraft clock) vs Steve's position (Satisfactory's tick interpolation)
   run on different clocks; revisit if lag remains after this fix.
 
+## 2026-10-07 — Launcher, Minecraft frame rate, faster tests
+- Owner: one way to launch/close both; Minecraft UI lag and choppy Steve ("not updated enough"; no added
+  latency); faster tests.
+- Measured the owner's live session read-only (McState.frameCounter): 32.8 fps, frame gaps median 25 ms,
+  p90 55 ms, max 148 ms. JFR (jcmd JFR.start 20 s, profile) on the running client: render thread 75% of native
+  samples in SDL_GL_SwapWindow (GlSurface.present on the hidden window); Java samples: 68% unmapping the
+  overlay readback (fenced, so the cost is the unmap itself), 12% SatisAtlas.animate (every frame), skate
+  sim step ~15% of native samples, SkateWorld rebuild 40-100 ms on the render thread.
+- Fixes: GlSurfacePresentMixin (no swap while hidden; glFlush instead; SATISCRAFTORY_PRESENT=1 restores it for
+  A/B), SatisAtlas.animate once per game tick (unless a region failed to send), skate world built on a
+  "SatisCraftory skate world" thread (sk_builder/sk_world_build/sk_world_install/sk_world_free; restart closes
+  the old Sim on that thread after any build), SkateWorld skips all-air chunk sections. Fake host 144 Hz:
+  ~185 fps either way (the fake can't reproduce the hidden 2560x1440 window sharing the GPU); owner test R05.
+- tools/satiscraftory.py: play / stop / build / test. Minecraft starts from fabric/build/run-client.args
+  (Gradle task writeRunClient; Gradle runs only when sources changed), cwd fabric/run, --username added.
+  Satisfactory watched by image name with a 5 s grace (it replaces its own process once while starting: the
+  first version took that for closing and force-killed Minecraft; Minecraft's world survived). Minecraft is
+  always asked to close (WM_CLOSE: saves) before any force. Live "Minecraft: NN fps" in the console.
+  `Play SatisCraftory.bat` at the root. Lifecycle tested: play -> linked, 60 fps at Satisfactory's menu ->
+  stop -> Satisfactory closed, Minecraft "Stopping! ... Saving worlds", launcher exits.
+- Tests: `satiscraftory.py test skate|pickup|walk|fps [--survival] [--yaw] [--env K=V]`; refuses while
+  Satisfactory or a client runs; fake host waits for "in world + arrived" instead of 15 s, watches the log for
+  "Skate 3 loaded" instead of 25 s, ends when the scenario ends (was ~90 s idle); SATISCRAFTORY_SKATE_PRELOAD
+  loads Skate 3 during startup. Skate test ~3 min -> ~50 s (5 s of it a rebuild).
+- R05 written.
+
 ## Next: Phase 0 (toolchain + link)
 - Owner: link Epic↔GitHub and accept the UE org invite; Audiokinetic account for the Wwise Launcher.
 - Install: VS 2022 MSVC v14.38 + .NET 4.8.1 SDK components, Wwise (confirm version), CSS UE editor, SML dev.

@@ -285,6 +285,61 @@ pub unsafe extern "C" fn sk_set_world(sim: *mut Sim, tris: *const f32, tri_count
 	})
 }
 
+/// A collision builder for this skater's world (Copy, usable from any thread). Free with sk_builder_free.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sk_builder(sim: *mut Sim) -> *mut skate_host::bridge::CollisionBuilder {
+	guarded(std::ptr::null_mut(), || {
+		let sim = unsafe { sim.as_ref() }.ok_or("null sim")?;
+		Ok(Box::into_raw(Box::new(sim.session.collision_builder())))
+	})
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sk_builder_free(builder: *mut skate_host::bridge::CollisionBuilder) {
+	if !builder.is_null() {
+		drop(unsafe { Box::from_raw(builder) });
+	}
+}
+
+/// Builds a world off the simulation's thread (the slow part of a world change). Null on failure.
+/// Install it with sk_world_install (on the simulation's thread) or free it with sk_world_free.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sk_world_build(
+	builder: *const skate_host::bridge::CollisionBuilder,
+	tris: *const f32,
+	tri_count: u32,
+	rail_points: *const f32,
+	rail_lengths: *const u32,
+	rail_count: u32,
+) -> *mut skate_host::bridge::PreparedCollision {
+	guarded(std::ptr::null_mut(), || {
+		let builder = unsafe { builder.as_ref() }.ok_or("null builder")?;
+		let prepared = builder.build(unsafe { triangles(tris, tri_count) }, unsafe { rails(rail_points, rail_lengths, rail_count) })?;
+		Ok(Box::into_raw(Box::new(prepared)))
+	})
+}
+
+/// Swaps a built world in (consumes it). 0 or -1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sk_world_install(sim: *mut Sim, prepared: *mut skate_host::bridge::PreparedCollision) -> i32 {
+	guarded(-1, || {
+		let sim = unsafe { sim.as_mut() }.ok_or("null sim")?;
+		if prepared.is_null() {
+			return Err("null world".into());
+		}
+		let prepared = unsafe { Box::from_raw(prepared) };
+		sim.session.install_collision(*prepared)?;
+		Ok(0)
+	})
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sk_world_free(prepared: *mut skate_host::bridge::PreparedCollision) {
+	if !prepared.is_null() {
+		let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Box::from_raw(prepared) })));
+	}
+}
+
 /// Bone `index`'s name into `buffer` (UTF-8, not terminated); returns its full length, or -1.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sk_bone_name(sim: *mut Sim, index: u32, buffer: *mut u8, capacity: u32) -> i32 {

@@ -256,6 +256,22 @@ class Link:
         struct.pack_into("<Q", self.m, OFF_EVENTS + 0x40, tail)
 
 
+LATEST_LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "fabric", "run", "logs", "latest.log")
+
+
+def wait_log(link, text, timeout):
+    """Pumps until Minecraft's log contains `text` (written after this run started) or `timeout` passes."""
+    start = time.time()
+    while time.time() - start < timeout:
+        try:
+            if os.path.getmtime(LATEST_LOG) >= RUN_STARTED and text in open(LATEST_LOG, encoding="utf-8", errors="replace").read():
+                return time.time() - start
+        except OSError:
+            pass
+        pump(link, 0.25)
+    return None
+
+
 def pump(link, seconds):
     end = time.time() + seconds
     while time.time() < end:
@@ -286,6 +302,31 @@ def dump_avatar(link, name):
     print(f"  avatar dump {out}: {len(raw or []) // 3} triangles; {link.last_avatar}")
 
 
+def fps_scenario(link, seconds=10.0, host_hz=144.0):
+    """SATISCRAFTORY_FPS=1: Satisfactory frames at host_hz for `seconds`; reports Minecraft's frame rate and gaps."""
+    print(f"  fps: host at {host_hz:.0f} Hz for {seconds:.0f} s")
+    gaps, last_frame, last_t = [], None, None
+    t_end = time.time() + seconds
+    next_frame = time.perf_counter()
+    first = None
+    while time.time() < t_end:
+        link.heartbeat(); link.write_host(*PIONEER); link.drain_render()
+        f = struct.unpack_from("<Q", link.m, OFF_MC + 0x38)[0]
+        now = time.perf_counter()
+        if first is None:
+            first = (f, now)
+        if f != last_frame:
+            if last_t is not None:
+                gaps.append((now - last_t) * 1000)
+            last_frame, last_t = f, now
+        next_frame += 1.0 / host_hz
+        while time.perf_counter() < next_frame:
+            pass
+    frames = last_frame - first[0]
+    gaps.sort()
+    print(f"  fps: Minecraft {frames / (last_t - first[1]):.1f} fps; frame gap ms median {gaps[len(gaps)//2]:.1f} p90 {gaps[int(len(gaps)*0.9)]:.1f} max {gaps[-1]:.1f}")
+
+
 def skate_scenario(link):
     """SATISCRAFTORY_SKATE=1: skateboard in hand, use it (loads Skate 3), use again (step on), push, ollie, step off."""
     if os.environ.get("SATISCRAFTORY_SURVIVAL") == "1":
@@ -295,9 +336,12 @@ def skate_scenario(link):
     print("  skate: skateboard into the main hand")
     link.type_command("/item replace entity @s weapon.mainhand with satiscraftory:skateboard")
     pump(link, 1.0)
-    print("  skate: right-click (starts loading Skate 3)")
-    link.push_input(2, 3, 1); pump(link, 0.1); link.push_input(2, 3, 0)
-    pump(link, float(os.environ.get("SATISCRAFTORY_SKATE_LOAD", "25")))
+    if os.environ.get("SATISCRAFTORY_SKATE_PRELOAD") is None:
+        print("  skate: right-click (starts loading Skate 3)")
+        link.push_input(2, 3, 1); pump(link, 0.1); link.push_input(2, 3, 0)
+    waited = wait_log(link, "Skate 3 loaded", 60)
+    print(f"  skate: Skate 3 ready after {waited:.1f} s" if waited is not None else "  skate: Skate 3 didn't load in 60 s")
+    pump(link, 0.3)
     print("  skate: right-click (step on)")
     link.push_input(2, 3, 1); pump(link, 0.1); link.push_input(2, 3, 0)
     watch(link, 1.0, "on")
@@ -317,6 +361,9 @@ def skate_scenario(link):
     link.push_input(1, 9, 1); watch(link, 0.1, "off"); link.push_input(1, 9, 0); watch(link, 3.0, "off")
 
 
+RUN_STARTED = time.time()
+
+
 def main():
     seconds = float(sys.argv[1]) if len(sys.argv) > 1 else 120.0
     link = Link()
@@ -327,16 +374,30 @@ def main():
     walk_at = None
     shot_at = None
     avatar_at = None
+    settle_from = None
     while time.time() < end:
+        if settle_from is not None:
+            st = link.read_mc()
+            arrived = st is not None and (st[0] & 1) and st[7] == link.teleport_seq
+            if arrived or time.time() - settle_from > 40:
+                print(f"  Minecraft {'in its world' if arrived else 'not ready (timeout)'} after {time.time() - settle_from:.1f} s")
+                settle_from = None
+                walk_at = time.time() + float(os.environ.get("SATISCRAFTORY_SETTLE", "2"))
         if not sent_world and struct.unpack_from("<I", link.m, 0x0C)[0]:
             link.heartbeat()
             link.send_world(*PIONEER)
             sent_world = True
             print("  sent collision: floor at y=%.1f and a ramp rising east" % PIONEER[1])
-            walk_at = time.time() + 15.0  # after Minecraft has opened its world
+            walk_at = None
+            settle_from = time.time()  # wait until Minecraft is in its world, at the pioneer
+        if sent_world and walk_at and time.time() >= walk_at and os.environ.get("SATISCRAFTORY_FPS") == "1":
+            walk_at = None
+            fps_scenario(link)
+            end = time.time() + 1
         if sent_world and walk_at and time.time() >= walk_at and os.environ.get("SATISCRAFTORY_SKATE") == "1":
             walk_at = None
             skate_scenario(link)
+            end = time.time() + 2  # done: let Minecraft go
         if sent_world and walk_at and time.time() >= walk_at:
             if os.environ.get("SATISCRAFTORY_PICKUP") == "1":
                 # Diamonds on the path ahead (no pickup delay); walking over them should collect all.
@@ -394,6 +455,7 @@ def main():
                 link.type_command("/execute as @e[type=minecraft:item] run data get entity @s Pos")
                 link.type_command("/execute as @e[type=minecraft:item] run data get entity @s PickupDelay")
                 print("  asked how many diamonds the player has (see Minecraft's log: [CHAT])")
+                end = time.time() + 3  # done
             shot_at = time.time() + 2.0
         if sent_world and shot_at and time.time() >= shot_at:
             out = os.environ.get("SATISCRAFTORY_OVERLAY_PNG", os.path.join(os.environ.get("TEMP", "."), "overlay.png"))

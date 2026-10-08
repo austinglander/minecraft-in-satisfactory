@@ -53,3 +53,21 @@ java {
 	sourceCompatibility = JavaVersion.VERSION_25
 	targetCompatibility = JavaVersion.VERSION_25
 }
+
+// Writes the client's exact launch command (one argument per line) to build/run-client.args, after
+// preparing everything runClient would. tools/satiscraftory.py starts Minecraft from it directly,
+// skipping Gradle's startup on every launch; it re-runs this task only when sources change.
+tasks.register('writeRunClient') {
+	def run = tasks.named('runClient')
+	dependsOn { run.get().taskDependencies.getDependencies(run.get()) }
+	def out = layout.buildDirectory.file('run-client.args')
+	outputs.upToDateWhen { false }
+	notCompatibleWithConfigurationCache('reads the runClient task at execution time')
+	doLast {
+		def t = run.get()
+		def java = t.javaLauncher.present ? t.javaLauncher.get().executablePath.asFile.absolutePath : (t.executable ?: 'java')
+		def lines = [java] + t.allJvmArgs + ['-cp', t.classpath.asPath, t.mainClass.get()] + t.args
+		out.get().asFile.text = lines.join('\n') + '\n'
+		println "wrote ${out.get().asFile} (${lines.size()} arguments, working directory ${t.workingDir})"
+	}
+}

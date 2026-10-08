@@ -251,7 +251,17 @@ final class SatisAtlas {
 	 * animation (blending frames where the sprite interpolates). Hands each changed sprite to
 	 * {@code send}; false from it means "not delivered, try again next time".
 	 */
+	private long animatedTick = Long.MIN_VALUE;
+	private boolean animationsDelivered;
+
 	void animate(long tick, java.util.function.Predicate<Region> send) {
+		// Animations only advance with the game tick; frames in between have nothing new (unless a
+		// region couldn't be delivered last time).
+		if (tick == this.animatedTick && this.animationsDelivered) {
+			return;
+		}
+		this.animatedTick = tick;
+		this.animationsDelivered = true;
 		for (Animation a : this.animations) {
 			long t = Math.floorMod(tick, (long) a.cycle);
 			int i = 0;
@@ -283,6 +293,8 @@ final class SatisAtlas {
 			out.flip();
 			if (send.test(new Region(a.x - a.pad, a.y - a.pad, pw, ph, out))) {
 				a.shown = key;
+			} else {
+				this.animationsDelivered = false;
 			}
 		}
 	}
