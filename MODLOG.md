@@ -389,6 +389,13 @@ Journal for the project (paths, versions, findings, failures, next steps).
   checked separately (doCheckFallDamage), and the server's SELF moves (aiStep, pickup) still collide.
   Fake host: pickup 5/5 + emerald, Survival skate 0 warnings.
 
+## 2026-11-30 — Project paused; installs archived to D:
+- Owner paused the project to reclaim disk space. Moved to `D:\SatisCraftory-archive` (verified copies, then
+  removed from C:): C:\SatisDev, Unreal Engine 5.6.1-CSS, Wwise 2025.1.6 + Wwise Launcher, Unreal/Wwise app data,
+  this repo. Left installed: Satisfactory + mods, Rust, Gradle cache, VS 2022 (+MSVC 14.38), JDK 25, Python, gh.
+  Branch phase-1 pushed to GitHub (first push). Restore guide: docs/RESTORE.md (also at the archive root).
+  tools/build_sml.bat added (the Satisfactory build had only lived in a temp script).
+
 ## Next: Phase 0 (toolchain + link)
 - Owner: link Epic↔GitHub and accept the UE org invite; Audiokinetic account for the Wwise Launcher.
 - Install: VS 2022 MSVC v14.38 + .NET 4.8.1 SDK components, Wwise (confirm version), CSS UE editor, SML dev.
