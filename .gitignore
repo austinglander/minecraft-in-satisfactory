@@ -27,3 +27,4 @@ DerivedDataCache/
 # Game files (never committed)
 *.iso
 *.xex
+__pycache__/
